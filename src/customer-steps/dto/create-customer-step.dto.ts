@@ -1,12 +1,17 @@
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
   Min,
   ValidateIf,
 } from 'class-validator';
+import {
+  META_CAPI_STEP_EVENTS,
+  type MetaCapiStepEvent,
+} from '../types/meta-capi-step-event.type';
 
 export class CreateCustomerStepDto {
   @IsString()
@@ -41,4 +46,10 @@ export class CreateCustomerStepDto {
   @IsInt()
   @Min(1)
   ventorMineVisibilityDays?: number | null;
+
+  /** Meta CAPI event for this step, or `null` on update to clear. */
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null && value !== undefined)
+  @IsIn(META_CAPI_STEP_EVENTS)
+  metaCapiEvent?: MetaCapiStepEvent | null;
 }

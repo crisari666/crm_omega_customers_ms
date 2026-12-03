@@ -1,5 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import {
+  META_CAPI_STEP_EVENTS,
+  type MetaCapiStepEvent,
+} from '../types/meta-capi-step-event.type';
 
 export type CustomerStepDocument = HydratedDocument<CustomerStep>;
 
@@ -31,6 +35,18 @@ export class CustomerStep {
   @Prop({ type: Number, required: false, min: 1 })
   ventorMineVisibilityDays?: number;
 
+  /**
+   * Optional Meta Conversions API event associated with this pipeline step.
+   * At most one catalog step may own each event name.
+   */
+  @Prop({
+    type: String,
+    required: false,
+    enum: META_CAPI_STEP_EVENTS,
+    index: true,
+  })
+  metaCapiEvent?: MetaCapiStepEvent;
+
   @Prop({ required: true, index: true })
   createdBy: string;
 
@@ -39,3 +55,11 @@ export class CustomerStep {
 }
 
 export const CustomerStepSchema = SchemaFactory.createForClass(CustomerStep);
+
+CustomerStepSchema.index(
+  { metaCapiEvent: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { metaCapiEvent: { $type: 'string' } },
+  },
+);

@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { CreateCustomerStepDto } from './dto/create-customer-step.dto';
@@ -8,6 +12,7 @@ import {
   CustomerStepDocument,
 } from './schemas/customer-step.schema';
 import { CustomerStepResponse } from './types/customer-step-response.type';
+import type { MetaCapiStepEvent } from './types/meta-capi-step-event.type';
 
 /**
  * Handles CRM customer step catalog management.
@@ -32,6 +37,9 @@ export class CustomerStepsService {
     dto: CreateCustomerStepDto,
     actorUserId: string,
   ): Promise<CustomerStepResponse> {
+    if (dto.metaCapiEvent != null) {
+      await this.assertMetaCapiEventAvailable(dto.metaCapiEvent);
+    }
     const created = await new this.customerStepModel({
       name: dto.name.trim(),
       ...(dto.description !== undefined && { description: dto.description.trim() }),
@@ -42,6 +50,7 @@ export class CustomerStepsService {
       ...(typeof dto.ventorMineVisibilityDays === 'number' && {
         ventorMineVisibilityDays: dto.ventorMineVisibilityDays,
       }),
+      ...(dto.metaCapiEvent != null && { metaCapiEvent: dto.metaCapiEvent }),
       createdBy: actorUserId,
       updatedBy: actorUserId,
     }).save();
@@ -86,9 +95,41 @@ export class CustomerStepsService {
         step.ventorMineVisibilityDays = dto.ventorMineVisibilityDays;
       }
     }
+    if (dto.metaCapiEvent !== undefined) {
+      if (dto.metaCapiEvent === null) {
+        step.metaCapiEvent = undefined;
+        step.set('metaCapiEvent', undefined);
+      } else {
+        await this.assertMetaCapiEventAvailable(dto.metaCapiEvent, stepId);
+        step.metaCapiEvent = dto.metaCapiEvent;
+      }
+    }
     step.updatedBy = actorUserId;
     const saved = await step.save();
     return this.mapToResponse(saved.toObject());
+  }
+
+  private async assertMetaCapiEventAvailable(
+    event: MetaCapiStepEvent,
+    excludeStepId?: string,
+  ): Promise<void> {
+    const filter: {
+      metaCapiEvent: MetaCapiStepEvent;
+      _id?: { $ne: string };
+    } = { metaCapiEvent: event };
+    if (excludeStepId !== undefined && excludeStepId.trim() !== '') {
+      filter._id = { $ne: excludeStepId };
+    }
+    const owner = await this.customerStepModel
+      .findOne(filter)
+      .select({ name: 1 })
+      .lean()
+      .exec();
+    if (owner !== null) {
+      throw new ConflictException(
+        `Meta event ${event} is already mapped to step "${owner.name}"`,
+      );
+    }
   }
 
   private mapToResponse(doc: {
@@ -100,6 +141,7 @@ export class CustomerStepsService {
     isActive: boolean;
     isPotentialBuyer?: boolean;
     ventorMineVisibilityDays?: number;
+    metaCapiEvent?: MetaCapiStepEvent;
     createdAt?: Date | string;
     updatedAt?: Date | string;
   }): CustomerStepResponse {
@@ -115,6 +157,9 @@ export class CustomerStepsService {
       isPotentialBuyer: doc.isPotentialBuyer ?? false,
       ...(doc.ventorMineVisibilityDays !== undefined && {
         ventorMineVisibilityDays: doc.ventorMineVisibilityDays,
+      }),
+      ...(doc.metaCapiEvent !== undefined && {
+        metaCapiEvent: doc.metaCapiEvent,
       }),
       createdAt:
         createdAt instanceof Date
