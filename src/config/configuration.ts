@@ -80,10 +80,11 @@ export default (): {
   };
   metaCapi: {
     accessToken: string;
-    datasetId: string;
+    pixelId: string;
     apiVersion: string;
-    leadStepId: string;
     leadEventSource: string;
+    defaultCurrency: string;
+    eventSourceUrl: string;
     enabled: boolean;
   };
   leadConversation: {
@@ -247,11 +248,14 @@ export default (): {
     },
     metaCapi: {
       accessToken: trimEnv(process.env.META_CAPI_ACCESS_TOKEN),
-      datasetId: trimEnv(process.env.META_CAPI_DATASET_ID) || '7399429630115923',
+      pixelId:
+        trimEnv(process.env.META_CAPI_PIXEL_ID) ||
+        trimEnv(process.env.META_CAPI_DATASET_ID) ||
+        '7399429630115923',
       apiVersion: trimEnv(process.env.META_CAPI_API_VERSION) || 'v26.0',
-      leadStepId:
-        trimEnv(process.env.META_CAPI_LEAD_STEP_ID) || '69e64b5c04041548fb4dcadf',
       leadEventSource: trimEnv(process.env.META_CAPI_LEAD_EVENT_SOURCE) || 'Omega CRM',
+      defaultCurrency: trimEnv(process.env.META_CAPI_DEFAULT_CURRENCY) || 'COP',
+      eventSourceUrl: trimEnv(process.env.META_CAPI_EVENT_SOURCE_URL),
       enabled: (() => {
         const raw = trimEnv(process.env.META_CAPI_ENABLED).toLowerCase();
         if (raw === 'false' || raw === '0' || raw === 'no') {

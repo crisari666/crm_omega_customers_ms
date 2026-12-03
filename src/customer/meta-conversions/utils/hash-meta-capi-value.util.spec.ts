@@ -20,6 +20,13 @@ describe('hashMetaCapiValue', () => {
   it('returns empty for blank input', () => {
     expect(hashMetaCapiValue('   ', 'email')).toBe('');
   });
+
+  it('hashes external_id', () => {
+    const actual = hashMetaCapiValue('  Abc123 ', 'external_id');
+    const expected = hashMetaCapiValue('abc123', 'external_id');
+    expect(actual).toBe(expected);
+    expect(actual).toHaveLength(64);
+  });
 });
 
 describe('buildMetaFbcFromFbclid', () => {

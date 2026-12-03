@@ -1032,8 +1032,25 @@ export class CustomerService {
     }
     customer.$locals['__auditActorUserId'] = actorUserId;
     const saved = await customer.save();
-    if (prevId !== nextId && this.metaConversionsApiService.isLeadStepId(nextId)) {
-      this.metaConversionsApiService.executeSendLeadEventForCustomer(String(saved._id));
+    if (prevId !== nextId) {
+      const nextStep = await this.customerStepModel
+        .findById(nextId)
+        .select({ metaCapiEvent: 1 })
+        .lean()
+        .exec();
+      const eventName = this.metaConversionsApiService.resolveStepChangeEventName({
+        metaCapiEvent:
+          typeof nextStep?.metaCapiEvent === 'string'
+            ? nextStep.metaCapiEvent
+            : undefined,
+      });
+      if (eventName !== undefined) {
+        this.metaConversionsApiService.executeSendEventForCustomer({
+          customerId: String(saved._id),
+          eventName,
+          eventId: `crm:${eventName}:${String(saved._id)}:${nextId}`,
+        });
+      }
     }
     return saved;
   }

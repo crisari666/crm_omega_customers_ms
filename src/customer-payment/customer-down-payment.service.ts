@@ -13,6 +13,7 @@ import { mkdir, writeFile } from 'fs/promises';
 import { isValidObjectId, Model, Types } from 'mongoose';
 import { join } from 'path';
 import { CustomerAssignmentPushService } from '../customer/customer-assignment-push.service';
+import { MetaConversionsApiService } from '../customer/meta-conversions/meta-conversions-api.service';
 import {
   Customer,
   CustomerDocument,
@@ -71,6 +72,7 @@ export class CustomerDownPaymentService {
     private readonly scheduleModel: Model<VentorScheduleEventDocument>,
     private readonly configService: ConfigService,
     private readonly assignmentPushService: CustomerAssignmentPushService,
+    private readonly metaConversionsApiService: MetaConversionsApiService,
   ) {
     this.contractDirectory = this.configService.getOrThrow<string>(
       'customerDownPayment.contractDirectory',
@@ -177,6 +179,12 @@ export class CustomerDownPaymentService {
           : CustomerDownPaymentStatus.Pending;
       await downPayment.save();
       void this.notifyDownPaymentCreated(downPayment);
+      void this.executeSendPurchaseMetaEvent({
+        customerId: dto.customerId,
+        projectId: dto.projectId,
+        lotNumber,
+        downPaymentId,
+      });
       const fees = [this.mapFeeToResponse(fee)];
       return this.mapDownPaymentToResponse(downPayment, fees);
     } catch (err: unknown) {
@@ -592,6 +600,39 @@ export class CustomerDownPaymentService {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(
         `Down payment push failed id=${String(downPayment._id)}: ${message}`,
+      );
+    }
+  }
+
+  private async executeSendPurchaseMetaEvent(params: {
+    readonly customerId: string;
+    readonly projectId: string;
+    readonly lotNumber: string;
+    readonly downPaymentId: string;
+  }): Promise<void> {
+    try {
+      const purchaseValue =
+        await this.metaConversionsApiService.resolveProjectPurchaseValue({
+          projectId: params.projectId,
+          lotNumber: params.lotNumber,
+        });
+      if (purchaseValue === undefined) {
+        this.logger.warn(
+          `Meta CAPI Purchase skipped: no project value projectId=${params.projectId}`,
+        );
+        return;
+      }
+      this.metaConversionsApiService.executeSendEventForCustomer({
+        customerId: params.customerId,
+        eventName: 'Purchase',
+        eventId: `crm:Purchase:${params.customerId}:${params.downPaymentId}`,
+        purchaseValue,
+        projectId: params.projectId,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(
+        `Meta CAPI Purchase enqueue failed downPaymentId=${params.downPaymentId}: ${message}`,
       );
     }
   }
