@@ -24,6 +24,7 @@ import { buildBbqAsadoTemplateComponents } from './utils/build-bbq-asado-templat
 import { isBbqAsadoFormName } from './utils/is-bbq-asado-form-name.util';
 import type { MarketingCampaignMsEvent } from '../whatsapp-marketing/types/marketing-campaign-ms-event.type';
 import { MetaLeadAdCampaignLookupService } from '../meta-lead-forms/meta-lead-ad-campaign-lookup.service';
+import { MetaLeadFormDistributionService } from '../meta-lead-forms/meta-lead-form-distribution.service';
 import { MetaLeadFormLookupService } from '../meta-lead-forms/meta-lead-form-lookup.service';
 import { LeadAgentSessionAdoptionService } from '../meta-lead-forms/lead-agent-session-adoption.service';
 import { MetaLeadFormQualificationScheduler } from '../meta-lead-forms/meta-lead-form-qualification.scheduler';
@@ -54,6 +55,7 @@ export class CustomerMetaLeadgenService {
     private readonly ventorAssignment: CustomerVentorAssignmentService,
     private readonly marketingTemplateOutbound: CustomerMarketingTemplateOutboundService,
     private readonly metaLeadFormLookup: MetaLeadFormLookupService,
+    private readonly metaLeadFormDistribution: MetaLeadFormDistributionService,
     private readonly metaLeadAdCampaignLookup: MetaLeadAdCampaignLookupService,
     private readonly qualificationScheduler: MetaLeadFormQualificationScheduler,
     private readonly sessionAdoption: LeadAgentSessionAdoptionService,
@@ -175,6 +177,13 @@ export class CustomerMetaLeadgenService {
       campaignId:
         envelope.graph.campaignId ?? envelope.mappedFields.campaign_id,
     });
+    if (registryForm != null) {
+      await this.metaLeadFormDistribution.executeAssignFromFormDistribution({
+        registryForm,
+        customer,
+        actorUserId: META_LEADGEN_ACTOR_ID,
+      });
+    }
     if (
       registryForm?.flowStrategy === 'lead_conversation' ||
       registryForm?.flowStrategy === 'lead_conversation_v2'

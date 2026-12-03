@@ -22,6 +22,7 @@ import { META_LEAD_FORM_QUALIFICATION_QUEUE } from './constants/meta-lead-form.c
 import { LeadAgentSessionAdoptionService } from './lead-agent-session-adoption.service';
 import { MetaLeadAdCampaignLookupService } from './meta-lead-ad-campaign-lookup.service';
 import { MetaLeadAdCampaignsService } from './meta-lead-ad-campaigns.service';
+import { MetaLeadFormDistributionService } from './meta-lead-form-distribution.service';
 import { MetaLeadFormLookupService } from './meta-lead-form-lookup.service';
 import { MetaLeadFormQualificationProcessor } from './meta-lead-form-qualification.processor';
 import { MetaLeadFormQualificationScheduler } from './meta-lead-form-qualification.scheduler';
@@ -82,6 +83,7 @@ import { MetaLeadForm, MetaLeadFormSchema } from './schemas/meta-lead-form.schem
   providers: [
     MetaLeadFormsService,
     MetaLeadFormLookupService,
+    MetaLeadFormDistributionService,
     MetaLeadAdCampaignsService,
     MetaLeadAdCampaignLookupService,
     MetaLeadFormQualificationScheduler,
@@ -92,6 +94,7 @@ import { MetaLeadForm, MetaLeadFormSchema } from './schemas/meta-lead-form.schem
   exports: [
     MetaLeadFormsService,
     MetaLeadFormLookupService,
+    MetaLeadFormDistributionService,
     MetaLeadAdCampaignsService,
     MetaLeadAdCampaignLookupService,
     MetaLeadFormQualificationScheduler,
