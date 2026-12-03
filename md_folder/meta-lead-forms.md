@@ -6,9 +6,24 @@ Admin registry (`meta_lead_forms`) maps Meta Lead Ads **formId** / **formName** 
 
 | `flowStrategy` | Behavior |
 |---|---|
-| `immediate_assign` | Upsert customer + ventor assign (no BBQ template). Strategy is stamped on `meta_lead_campaigns.flowStrategy`. Lead-conversation bot **must not** reassign `assignedTo` (admin reassign still allowed). **Assign pool (physical only):** office users with `level=ventor`, `physical=true`, `enable=true`, and `autoCustomerAssignmentDisabled ≠ true` (`GET internal/ventors/physical-assignment-candidates`). **`assignAdvanceLeads` is ignored** for form assign — that flag is only for AI-qualified call slots. Staff with only “Asignar Leads Calificados” and auto-assign OFF do not receive Instant Form leads (by design). |
-| `lead_conversation` | Upsert customer **without** assign; schedule delayed WhatsApp template on leads line. Bot may assign when a call is booked. |
-| `lead_conversation_v2` | Same ingest as `lead_conversation` (upsert **without** assign, delayed welcome on leads line, bot may assign on booking) but the conversation runs the V2 AI assistant (`lead-conversation-v2.md`). Creating/updating a form with this strategy returns 409 until the assistant `welcomeTemplate` is configured (`/dashboard/lead-assistant`). |
+| `immediate_assign` | Upsert customer + ventor assign (no BBQ template). Strategy is stamped on `meta_lead_campaigns.flowStrategy`. Lead-conversation bot **must not** reassign `assignedTo` (admin reassign still allowed). **Default assign pool (physical only):** office users with `level=ventor`, `physical=true`, `enable=true`, and `autoCustomerAssignmentDisabled ≠ true` (`GET internal/ventors/physical-assignment-candidates`). **`assignAdvanceLeads` is ignored** for form assign — that flag is only for AI-qualified call slots. Staff with only “Asignar Leads Calificados” and auto-assign OFF do not receive Instant Form leads (by design). |
+| `lead_conversation` | Upsert customer **without** assign (unless form distribution is on); schedule delayed WhatsApp template on leads line. Bot may assign when a call is booked. |
+| `lead_conversation_v2` | Same ingest as `lead_conversation` (upsert **without** assign unless form distribution is on, delayed welcome on leads line, bot may assign on booking) but the conversation runs the V2 AI assistant (`lead-conversation-v2.md`). Creating/updating a form with this strategy returns 409 until the assistant `welcomeTemplate` is configured (`/dashboard/lead-assistant`). |
+
+### Per-form lead distribution (opt-in)
+
+Optional fields on `meta_lead_forms`:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `leadsDistributionEnabled` | `false` | When true, ingest assigns from this form’s pool before the strategy branch. |
+| `leadsDistribution` | `[]` | `{ userId, leads: customerId[], total }[]` — mapped agents + counters. |
+
+**When enabled** (any `flowStrategy`): after customer upsert, pick the pool entry with the lowest `total` (tie-break: `userId` ascending), set `customer.assignedTo` if empty, then `$push` the customer id and `$inc` `total` on that entry. Conversation booking later keeps that assignee.
+
+**When disabled:** current behavior — `immediate_assign` uses the global physical least-load pool; `lead_conversation*` leave unassigned at ingest.
+
+Admin create/update: send `leadsDistributionEnabled` + `distributionUserIds: string[]`. Server **merges** the pool (keeps `{leads,total}` for still-selected users; new users start at `total: 0`). Enabling with an empty pool returns 400.
 
 If no enabled registry row matches: **hardcoded safety net** still runs for `datos_clientes*` / `formulario_asado*`. Other names skip assign (campaign saved with skip note). Legacy campaigns may omit `flowStrategy`; bot still keeps any existing `assignedTo`.
 
