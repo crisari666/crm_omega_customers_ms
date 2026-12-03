@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -25,6 +26,7 @@ import {
   MetaLeadFormSettings,
   MetaLeadFormSettingsDocument,
 } from './schemas/meta-lead-form-settings.schema';
+import type { MetaLeadFormDistributionEntry } from './types/meta-lead-form-distribution-entry.type';
 import type { MetaLeadFormFlowStrategy } from './types/meta-lead-form-flow-strategy.type';
 import type {
   MetaLeadFormListItem,
@@ -35,6 +37,7 @@ import type {
   MetaLeadFormCampaignGroup,
   MetaLeadFormStatsResponse,
 } from './types/meta-lead-form-stats.type';
+import { mergeLeadsDistribution } from './utils/merge-leads-distribution.util';
 
 const V2_WELCOME_TEMPLATE_REQUIRED_MESSAGE =
   'Configura la plantilla de bienvenida del asistente antes de activar el flujo V2';
@@ -89,21 +92,34 @@ export class MetaLeadFormsService {
     if (existing != null) {
       throw new ConflictException(`Form id ${formId} is already registered`);
     }
+    const leadsDistributionEnabled = dto.leadsDistributionEnabled === true;
+    const leadsDistribution = mergeLeadsDistribution({
+      existing: [],
+      userIds: dto.distributionUserIds ?? [],
+    });
+    this.assertDistributionPool({ leadsDistributionEnabled, leadsDistribution });
     const created = await this.metaLeadFormModel.create({
       formId,
       formName,
       flowStrategy: dto.flowStrategy,
       enabled: dto.enabled ?? true,
       notes: (dto.notes ?? '').trim(),
+      leadsDistributionEnabled,
+      leadsDistribution,
       ...(createdByOfficeUserId != null && createdByOfficeUserId.length > 0
         ? { createdByOfficeUserId }
         : {}),
     });
-    return this.mapListItem(created.toObject());
+    const createdDoc = Array.isArray(created) ? created[0] : created;
+    return this.mapListItem(createdDoc.toObject());
   }
 
   async executeUpdate(id: string, dto: UpdateMetaLeadFormDto): Promise<MetaLeadFormListItem> {
     await this.assertV2WelcomeTemplate(await this.resolveResultingFlowStrategy(id, dto));
+    const existing = await this.metaLeadFormModel.findById(id).lean().exec();
+    if (existing == null) {
+      throw new NotFoundException(`Meta lead form ${id} was not found`);
+    }
     const setFields: Record<string, unknown> = {};
     if (dto.formId != null) {
       const formId = dto.formId.trim();
@@ -127,6 +143,21 @@ export class MetaLeadFormsService {
     }
     if (dto.notes != null) {
       setFields.notes = dto.notes.trim();
+    }
+    const leadsDistributionEnabled =
+      dto.leadsDistributionEnabled ?? existing.leadsDistributionEnabled === true;
+    const existingDistribution = mapStoredDistribution(existing.leadsDistribution);
+    const leadsDistribution =
+      dto.distributionUserIds != null
+        ? mergeLeadsDistribution({
+            existing: existingDistribution,
+            userIds: dto.distributionUserIds,
+          })
+        : existingDistribution;
+    if (dto.leadsDistributionEnabled != null || dto.distributionUserIds != null) {
+      this.assertDistributionPool({ leadsDistributionEnabled, leadsDistribution });
+      setFields.leadsDistributionEnabled = leadsDistributionEnabled;
+      setFields.leadsDistribution = leadsDistribution;
     }
     const updated = await this.metaLeadFormModel
       .findByIdAndUpdate(id, { $set: setFields }, { new: true })
@@ -291,6 +322,20 @@ export class MetaLeadFormsService {
     return { outboundDelayMinutes: created.outboundDelayMinutes };
   }
 
+  private assertDistributionPool(input: {
+    readonly leadsDistributionEnabled: boolean;
+    readonly leadsDistribution: readonly MetaLeadFormDistributionEntry[];
+  }): void {
+    if (!input.leadsDistributionEnabled) {
+      return;
+    }
+    if (input.leadsDistribution.length === 0) {
+      throw new BadRequestException(
+        'Select at least one user when form lead distribution is enabled',
+      );
+    }
+  }
+
   private mapListItem(row: {
     readonly _id: { toString(): string };
     readonly formId: string;
@@ -298,6 +343,12 @@ export class MetaLeadFormsService {
     readonly flowStrategy: MetaLeadFormListItem['flowStrategy'];
     readonly enabled: boolean;
     readonly notes?: string;
+    readonly leadsDistributionEnabled?: boolean;
+    readonly leadsDistribution?: readonly {
+      readonly userId: string;
+      readonly leads?: readonly string[];
+      readonly total?: number;
+    }[];
     readonly createdByOfficeUserId?: string;
     readonly createdAt?: Date;
     readonly updatedAt?: Date;
@@ -309,9 +360,30 @@ export class MetaLeadFormsService {
       flowStrategy: row.flowStrategy,
       enabled: row.enabled,
       notes: row.notes ?? '',
+      leadsDistributionEnabled: row.leadsDistributionEnabled === true,
+      leadsDistribution: mapStoredDistribution(row.leadsDistribution),
       createdByOfficeUserId: row.createdByOfficeUserId,
       createdAt: row.createdAt?.toISOString(),
       updatedAt: row.updatedAt?.toISOString(),
     };
   }
+}
+
+function mapStoredDistribution(
+  entries:
+    | readonly {
+        readonly userId: string;
+        readonly leads?: readonly string[];
+        readonly total?: number;
+      }[]
+    | undefined,
+): MetaLeadFormDistributionEntry[] {
+  if (entries == null) {
+    return [];
+  }
+  return entries.map((entry) => ({
+    userId: entry.userId,
+    leads: [...(entry.leads ?? [])],
+    total: entry.total ?? entry.leads?.length ?? 0,
+  }));
 }

@@ -1,4 +1,12 @@
-import { IsBoolean, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
+import {
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsOptional,
+  IsString,
+  MinLength,
+} from 'class-validator';
 import {
   META_LEAD_FORM_FLOW_STRATEGIES,
   type MetaLeadFormFlowStrategy,
@@ -23,4 +31,15 @@ export class CreateMetaLeadFormDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  leadsDistributionEnabled?: boolean;
+
+  /** Office user ids in the form distribution pool (counters start at 0). */
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsString({ each: true })
+  distributionUserIds?: string[];
 }

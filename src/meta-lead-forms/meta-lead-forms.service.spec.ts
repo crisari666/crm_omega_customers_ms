@@ -10,18 +10,24 @@ const buildRow = (flowStrategy: string) => ({
   flowStrategy,
   enabled: true,
   notes: '',
+  leadsDistributionEnabled: false,
+  leadsDistribution: [],
 });
 
 const buildService = (options: { hasWelcomeTemplate: boolean; existingStrategy?: string }) => {
+  const existingRow = buildRow(options.existingStrategy ?? 'immediate_assign');
   const mockFormModel = {
     findOne: jest.fn().mockReturnValue({ lean: () => ({ exec: jest.fn().mockResolvedValue(null) }) }),
-    findById: jest.fn().mockReturnValue({
+    findById: jest.fn().mockImplementation(() => ({
       select: () => ({
         lean: () => ({
           exec: jest.fn().mockResolvedValue({ flowStrategy: options.existingStrategy ?? 'immediate_assign' }),
         }),
       }),
-    }),
+      lean: () => ({
+        exec: jest.fn().mockResolvedValue(existingRow),
+      }),
+    })),
     create: jest.fn().mockImplementation((data: { flowStrategy: string }) =>
       Promise.resolve({ toObject: () => buildRow(data.flowStrategy) }),
     ),

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { MetaLeadForm, MetaLeadFormDocument } from './schemas/meta-lead-form.schema';
+import type { MetaLeadFormDistributionEntry } from './types/meta-lead-form-distribution-entry.type';
 import type { MetaLeadFormFlowStrategy } from './types/meta-lead-form-flow-strategy.type';
 
 export type MetaLeadFormMatch = {
@@ -9,6 +10,8 @@ export type MetaLeadFormMatch = {
   readonly formId: string;
   readonly formName: string;
   readonly flowStrategy: MetaLeadFormFlowStrategy;
+  readonly leadsDistributionEnabled: boolean;
+  readonly leadsDistribution: readonly MetaLeadFormDistributionEntry[];
 };
 
 /**
@@ -57,14 +60,39 @@ export class MetaLeadFormLookupService {
     readonly formId: string;
     readonly formName: string;
     readonly flowStrategy: MetaLeadFormFlowStrategy;
+    readonly leadsDistributionEnabled?: boolean;
+    readonly leadsDistribution?: readonly {
+      readonly userId: string;
+      readonly leads?: readonly string[];
+      readonly total?: number;
+    }[];
   }): MetaLeadFormMatch {
     return {
       id: String(doc._id),
       formId: doc.formId,
       formName: doc.formName,
       flowStrategy: doc.flowStrategy,
+      leadsDistributionEnabled: doc.leadsDistributionEnabled === true,
+      leadsDistribution: mapDistributionEntries(doc.leadsDistribution),
     };
   }
+}
+
+function mapDistributionEntries(
+  entries: readonly {
+    readonly userId: string;
+    readonly leads?: readonly string[];
+    readonly total?: number;
+  }[] | undefined,
+): MetaLeadFormDistributionEntry[] {
+  if (entries == null) {
+    return [];
+  }
+  return entries.map((entry) => ({
+    userId: entry.userId,
+    leads: [...(entry.leads ?? [])],
+    total: entry.total ?? entry.leads?.length ?? 0,
+  }));
 }
 
 function escapeRegExp(value: string): string {
