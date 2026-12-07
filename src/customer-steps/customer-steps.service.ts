@@ -40,9 +40,12 @@ export class CustomerStepsService {
     if (dto.metaCapiEvent != null) {
       await this.assertMetaCapiEventAvailable(dto.metaCapiEvent);
     }
+    const trimmedGroup =
+      dto.group !== undefined && dto.group !== null ? dto.group.trim() : '';
     const created = await new this.customerStepModel({
       name: dto.name.trim(),
       ...(dto.description !== undefined && { description: dto.description.trim() }),
+      ...(trimmedGroup !== '' && { group: trimmedGroup }),
       order: dto.order ?? 0,
       ...(dto.color !== undefined && { color: dto.color.trim() }),
       isActive: dto.isActive ?? true,
@@ -73,6 +76,14 @@ export class CustomerStepsService {
       const trimmedDescription = dto.description.trim();
       step.description =
         trimmedDescription === '' ? undefined : trimmedDescription;
+    }
+    if (dto.group !== undefined) {
+      if (dto.group === null || dto.group.trim() === '') {
+        step.group = undefined;
+        step.set('group', undefined);
+      } else {
+        step.group = dto.group.trim();
+      }
     }
     if (dto.order !== undefined) {
       step.order = dto.order;
@@ -136,6 +147,7 @@ export class CustomerStepsService {
     _id: unknown;
     name: string;
     description?: string;
+    group?: string;
     order: number;
     color?: string;
     isActive: boolean;
@@ -151,6 +163,7 @@ export class CustomerStepsService {
       id: String(doc._id),
       name: doc.name,
       ...(doc.description !== undefined && { description: doc.description }),
+      ...(doc.group !== undefined && doc.group !== '' && { group: doc.group }),
       order: doc.order,
       ...(doc.color !== undefined && { color: doc.color }),
       isActive: doc.isActive,

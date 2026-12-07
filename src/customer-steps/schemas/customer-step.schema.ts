@@ -15,6 +15,13 @@ export class CustomerStep {
   @Prop({ required: false, trim: true })
   description?: string;
 
+  /**
+   * Optional group/category label shared by related steps
+   * (e.g. "Dont Answer" for dontAnswer1/2/3).
+   */
+  @Prop({ required: false, trim: true, index: true })
+  group?: string;
+
   @Prop({ required: true, default: 0, index: true })
   order: number;
 

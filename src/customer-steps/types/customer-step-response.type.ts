@@ -4,6 +4,7 @@ export type CustomerStepResponse = {
   id: string;
   name: string;
   description?: string;
+  group?: string;
   order: number;
   color?: string;
   isActive: boolean;

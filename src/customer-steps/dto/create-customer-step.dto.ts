@@ -21,6 +21,12 @@ export class CreateCustomerStepDto {
   @IsString()
   description?: string;
 
+  /** Group/category label, or `null` on update to clear. */
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null && value !== undefined)
+  @IsString()
+  group?: string | null;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()
