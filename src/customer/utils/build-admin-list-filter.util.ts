@@ -86,6 +86,17 @@ export function buildAdminListFilter(
   const stepId = query.customerStepId?.trim();
   if (stepId !== undefined && stepId !== '') {
     filter.customerStepId = new Types.ObjectId(stepId);
+  } else {
+    const stepIds = (query.customerStepIds ?? [])
+      .map((id) => id.trim())
+      .filter((id) => id.length > 0);
+    if (stepIds.length === 1) {
+      filter.customerStepId = new Types.ObjectId(stepIds[0]);
+    } else if (stepIds.length > 1) {
+      filter.customerStepId = {
+        $in: stepIds.map((id) => new Types.ObjectId(id)),
+      };
+    }
   }
   const projectId = query.projectId?.trim();
   if (projectId !== undefined && projectId !== '') {

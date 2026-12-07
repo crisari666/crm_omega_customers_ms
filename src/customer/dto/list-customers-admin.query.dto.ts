@@ -93,10 +93,20 @@ export class ListCustomersAdminQueryDto {
 
   /**
    * When set, only customers whose current pipeline step matches this id.
+   * Takes precedence over `customerStepIds`.
    */
   @IsOptional()
   @IsMongoId()
   customerStepId?: string;
+
+  /**
+   * When set (and `customerStepId` is not), filter customers whose step is in this list.
+   * Used when filtering by a step group (all child step ids).
+   */
+  @IsOptional()
+  @IsArray()
+  @IsMongoId({ each: true })
+  customerStepIds?: string[];
 
   /**
    * When set, only customers with this id in `interestedProjects.projectId`.

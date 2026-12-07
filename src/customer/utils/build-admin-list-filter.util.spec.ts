@@ -51,4 +51,33 @@ describe('buildAdminListFilter', () => {
     });
     expect(filter['interestedProjects.projectId']).toBeUndefined();
   });
+
+  it('filters by single customerStepId when set', () => {
+    const filter = buildAdminListFilter({
+      customerStepId: '507f1f77bcf86cd799439011',
+      customerStepIds: ['507f1f77bcf86cd799439012'],
+    });
+    expect(String(filter.customerStepId)).toBe('507f1f77bcf86cd799439011');
+  });
+
+  it('filters by customerStepIds $in when customerStepId is absent', () => {
+    const filter = buildAdminListFilter({
+      customerStepIds: [
+        '507f1f77bcf86cd799439011',
+        '507f1f77bcf86cd799439012',
+      ],
+    });
+    expect(filter.customerStepId).toEqual({
+      $in: expect.any(Array),
+    });
+    const stepFilter = filter.customerStepId as { $in: unknown[] };
+    expect(stepFilter.$in).toHaveLength(2);
+  });
+
+  it('uses equality for a single customerStepIds entry', () => {
+    const filter = buildAdminListFilter({
+      customerStepIds: ['507f1f77bcf86cd799439011'],
+    });
+    expect(String(filter.customerStepId)).toBe('507f1f77bcf86cd799439011');
+  });
 });
