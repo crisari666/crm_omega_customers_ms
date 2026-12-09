@@ -15,7 +15,7 @@ const STAGE_GOALS: Readonly<Record<Exclude<LeadProfileStage, 'opening'>, string>
   value:
     'Resuelve dudas con las faqs y el conocimiento del proyecto. Si systemSendsFinancing es true y pregunta precios o cuotas, solo una frase puente (sin cifras): el sistema envía el selector de lotes con cuotas mensuales. No escribas "¿tienes otra duda?" ni invites a la llamada tras FAQ: el sistema envía esos botones. Puedes enviar un video corto o el plano. No ofrezcas llamada si canOfferCall es false.',
   bridge:
-    'Si canOfferCall es true y el cliente quiere avanzar (sin más dudas, pide asesor, eligió lote o de contado), usa offer_call_slots. No digas "elige de la lista". Si canOfferCall es false (solo explorando o sin motivación), no ofrezcas llamada: aporta valor y vuelve a preguntar si quiere construir o invertir.',
+    'Si canOfferCall es true y el cliente quiere avanzar (sin más dudas, pide asesor, eligió lote o de contado), usa offer_call_slots. No digas "elige de la lista". Si canOfferCall es false (sin motivación), no ofrezcas llamada: aporta valor y el sistema re-pregunta construir o inversión.',
   booking:
     'El cliente puede estar eligiendo horario. Si pregunta algo de contenido o una faq, responde con calidez y hechos primero; action continue. No uses frases tipo "solo elige una opción de la lista". Solo si ya tenía la lista y sigue sin elegir, un recordatorio suave opcional. No vuelvas a offer_call_slots por una duda de conocimiento.',
   booked:

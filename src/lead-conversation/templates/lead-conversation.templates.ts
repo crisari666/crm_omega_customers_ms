@@ -24,11 +24,12 @@ export const LEAD_TEMPLATES = {
    */
   greetingProjectConfirm: 'Veo que te interesó {{project_name}}, ¿es así?',
   /** Full ask when motivation buttons are the sole outbound. */
-  askMotivationPicker: '¿Lo estás mirando para construir, como inversión, o solo explorando?',
+  askMotivationPicker: '¿Lo estás mirando para construir o como inversión?',
   /** Short body when a text reply already asked / acknowledged before the buttons. */
   askMotivationChoice: 'Para orientarte mejor, indícame el motivo de compra:',
   motivationBuildOption: '🏗️ Construir',
   motivationInvestOption: '📈 Inversión',
+  /** @deprecated Exploring is no longer offered on the motivation picker. */
   motivationExploringOption: '👀 Solo explorando',
   askTimeToBuyPicker:
     'Para acompañarte en el proceso de compra, ¿cuál es tu plazo para adquirir el lote?',
@@ -77,11 +78,19 @@ export const LEAD_TEMPLATES = {
     'Excelente elección el de {{area}} m². Esa cuota mensual te da un camino claro para avanzar.',
   askNextStep:
     '¿Tienes alguna otra duda, o prefieres que un asesor comercial te acompañe para avanzar con tu lote?',
-  askNextStepShort: '¿Te ayudo con algo más o te agendo la llamada con el asesor?',
+  askNextStepShort: '¿Te ayudo con algo más o prefieres que te contacte un asesor?',
+  /** Qualified continue without FAQ — call CTA only. */
+  askScheduleCallCta: 'Cuando quieras, un asesor comercial puede contactarte para orientarte.',
+  /** Follow-up after motivation buttons (avoids repeating the schedule ask). */
+  askScheduleCallAfterMotivation:
+    'Si lo prefieres, también puedes pedir que un asesor te contacte ahora.',
+  /** Follow-up after financed lot picker. */
+  askScheduleCallAfterFinancing:
+    'Si quieres revisar cuotas o disponibilidad con alguien del equipo, pide que te contacte un asesor.',
   offerCallNoAnswer:
-    'Ese detalle te lo explica mejor un asesor comercial en una llamada corta. ¿Te la agendo?',
+    'Ese detalle te lo explica mejor un asesor comercial en una llamada corta. ¿Prefieres que te contacte?',
   nextStepQuestionOption: 'Tengo otra duda',
-  nextStepCallOption: 'Hablar con asesor',
+  nextStepCallOption: 'Contactar asesor',
   askYourQuestion: 'Claro, cuéntame tu duda y te ayudo.',
   projectIntro: '¡Hola{{name_suffix}}! 👋 Bienvenido a {{brand}}.\n\n🌿 {{project_name}}\n\n{{project_short_description}}',
   planCaption: 'Aquí tienes el plano del condominio 👇\nAsí puedes ver cómo está distribuido.',

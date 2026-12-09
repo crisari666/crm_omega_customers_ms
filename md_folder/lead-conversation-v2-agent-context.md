@@ -31,7 +31,7 @@ Code owns stage moves (`LeadAgentStageService`). LLM writes replies + extracts `
 
 1. **opening** — greet; confirm known project, or (when `needsProject`) greet / soft-hint only — do **not** write the project question in LLM `replies` (WhatsApp selector follows). No prices, media, or call.
 2. **discovery** — first: construir / inversión / solo explorando; then Financiado / De contado. Never `offer_call_slots`. No time-to-buy before booking.
-3. **value** — FAQ / project facts; system may send financing installments + next-step buttons. Optional video/plan.
+3. **value** — FAQ / project facts; system may send financing installments; when `canOfferCall`, always appends Contactar asesor with context-specific copy (plus Tengo otra duda on FAQ/unanswered). Optional video/plan.
 4. **bridge** — propose call only if `canOfferCall` when the lead wants to advance (no more questions / hablar con asesor).
 5. **booking / booked** — same `LeadCallSlotService` as V1 via slot bridge; after booked, one late-capture interactive per turn (`timeToBuy` → urgency → decision).
 
@@ -62,9 +62,9 @@ Key files: `meta-lead-form-qualification.service.ts`, `build-lead-agent-session-
 
 `exploring` or missing motivation → no slots. Confirming project with "sí" is **not** `wants_call`. Stage jumps to `booking` only when `canOfferCall` and (`offer_call_slots` | slot step | `wants_call`).
 
-**Motivation buttons:** when the project gate is open and `needsMotivation` (missing or `exploring`), the engine appends WhatsApp reply buttons via `composeAskMotivation` / `buildAskMotivation` (`mot:build`, `mot:invest`, `mot:exploring`). Taps are adopted from `interactiveReplyId` before the LLM; do not re-append on that same turn. Model must not enumerate the three options in text.
+**Motivation buttons:** when the project gate is open and `needsMotivation` (missing or legacy `exploring`), the engine appends WhatsApp reply buttons via `composeAskMotivation` / `buildAskMotivation` (`mot:build`, `mot:invest`, `next:call` / Contactar asesor). No “Solo explorando” button; free-text explorar maps to `invest` (same payment path as Inversión). Taps are adopted from `interactiveReplyId` before the LLM; do not re-append on that same turn. Model must not enumerate the options in text.
 
-**Capture + financing guided path:** after project + motivation, the only outbound is Financiado / De contado (`pay:financed` / `pay:cash`). Greeting only on first customer inbound (`systemSendsGreeting`). On Financiado (or `asked_price` / `asked_financing`) with `pricePolicy !== defer_to_advisor`, system sends **only** the interactive lot picker from `ProjectKnowledge.financing` (body lists `- {{area}} m²: *{{monthly}}* pesos mensuales` with blank lines; button titles size-only; no totals; `maxInstallments` default 36). First inbound that names/adopts a project: greeting → project teaser → motive (teaser survives `withFirstGreeting`). Lot tap (`lot:{area}`) sets `lotPreference`, acks, and forces `offer_call_slots`. Contado forces schedule immediately. FAQ / unanswered still get `next:question` / `next:call`. Pre-booking interactive = payment only; after booking: `time:*` → urgency → decision. Prompt: `captureKnown`, `nextCaptureField`, `systemSendsFinancing`, `systemSendsGreeting`. LLM never invents cuota figures when `systemSendsFinancing` is true.
+**Capture + financing guided path:** after project + motivation, the only outbound is Financiado / De contado (`pay:financed` / `pay:cash`). Greeting only on first customer inbound (`systemSendsGreeting`). On Financiado (or `asked_price` / `asked_financing`) with `pricePolicy !== defer_to_advisor`, system sends **only** the interactive lot picker from `ProjectKnowledge.financing` (body lists `- {{area}} m²: *{{monthly}}* pesos mensuales` with blank lines; button titles size-only; no totals; `maxInstallments` default 36). First inbound that names/adopts a project: greeting → project teaser → motive (teaser survives `withFirstGreeting`). Lot tap (`lot:{area}`) sets `lotPreference`, acks, and forces `offer_call_slots`. Contado forces schedule immediately. Contactar asesor (`next:call`) stays available after project confirm: as a 3rd payment button, as a follow-up after motivation / lot picker (distinct copy per step), and on every qualified continue turn (FAQ/unanswered also get `next:question`). Tapping it with a project opens the agenda even without buyer motivation (`explicitlyRequestedCall`). Call-slot lists never include Sundays (Saturdays remain). Pre-booking interactive = payment only; after booking: `time:*` → urgency → decision. Prompt: `captureKnown`, `nextCaptureField`, `systemSendsFinancing`, `systemSendsGreeting`. LLM never invents cuota figures when `systemSendsFinancing` is true.
 
 Prompt flags: `needsProject`, `needsMotivation`, `needsTimeToBuy`, `nextCaptureField`, `systemSendsFinancing`, `systemSendsGreeting`, `canOfferCall`. System + stage goals enforce this.
 
@@ -81,7 +81,8 @@ When `LeadAgentLlmService.executeTurn` returns `null`:
 | Project, motivation still unknown | Parse pending text / `mot:*` tap; if still unknown → ask motivation text + buttons |
 | Parsed / stored `build`/`invest`/`leisure` (and not already on slot step) | Chat continue (`LEAD_AGENT_FALLBACK_BUYER_CONTINUE_REPLY`); do **not** book |
 | Already on `ask_schedule` / `ask_call_slot` | Keep slot UI (`LEAD_AGENT_FALLBACK_REPLY` + `askSchedule`) so booking is not stranded |
-| Parsed / stored `exploring` | Acknowledge (`LEAD_AGENT_FALLBACK_EXPLORING_REPLY`) + motivation buttons (re-qualify); stay chat |
+| Parsed “explorar” free text | Treated as `invest` → payment buttons (same as Inversión) |
+| Stored legacy `exploring` | Re-ask construir / inversión / Contactar asesor |
 
 FAQ match: `pickBestLeadFaqMatch` / `scoreLeadFaqMatch` (`lead-assistant/utils/score-lead-faq-match.util.ts`) — forward containment, gated reverse containment (≥2 significant tokens and customer length ≥40% of phrase), token/stem overlap only for multi-token customer text (e.g. `escrituras` ~ `escrituracion`). Short replies like “Construir” do not reverse-match FAQs that merely contain that word.
 
@@ -92,6 +93,8 @@ Parser stems: construir / construi* / inversión / invertir / explorando / solo 
 **Bugs that shipped then fixed:** ask-motivation fallback ignored inbound “Construir” → loop; LLM-null + buyer dumped schedule instead of dictionary FAQ (e.g. escrituras); “Construir” reverse-matched construir/contado FAQ and dumped license/cash answer instead of capturing motivation.
 
 ## Predefined messages (not LLM)
+
+**Greeting:** `lead_assistant_settings.greeting` (default discloses AI + that the customer can ask anything or request advisor contact). Legacy default is migrated on `executeGetOrCreate`.
 
 Two sources of fixed copy:
 
@@ -105,7 +108,7 @@ Normal turns use **LLM `replies[]`** (1–3 short texts). Predefined strings bel
 | Constant | When sent | Exact text |
 |---|---|---|
 | `LEAD_AGENT_FALLBACK_ASK_MOTIVATION_REPLY` | LLM null, has project, motivation still unknown after parse | `Para enviarte solo lo que te sirva: ¿lo estás mirando para construir, como inversión, o solo estás explorando?` |
-| `LEAD_AGENT_FALLBACK_EXPLORING_REPLY` | LLM null, motivation is/was parsed as `exploring` | `Perfecto, sin compromiso. Cuando quieras te cuento más del proyecto o de las formas de pago; dime qué te gustaría saber.` |
+| `LEAD_AGENT_FALLBACK_EXPLORING_REPLY` | Deprecated; free-text explorar → invest / payment | — |
 | `LEAD_AGENT_FALLBACK_BUYER_CONTINUE_REPLY` | LLM null, buyer-qualified, not already on a slot step | `Listo, gracias por contarme. ¿Qué te gustaría saber del proyecto? Puedo ayudarte con ubicación, planos o formas de pago.` |
 | `LEAD_AGENT_FALLBACK_REPLY` | LLM null **and** already on `ask_schedule` / `ask_call_slot` — first outbound before period buttons | `Gracias por escribirnos. Para darte la información exacta prefiero que te la confirme uno de nuestros asesores en una llamada corta.` |
 | `LEAD_AGENT_OPT_OUT_REPLY` | LLM (or path) action `opt_out` — replaces LLM replies | `Entendido, no te escribiremos más. Si más adelante quieres retomar, aquí estaremos.` |

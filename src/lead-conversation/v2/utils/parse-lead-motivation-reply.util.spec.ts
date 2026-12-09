@@ -6,8 +6,8 @@ describe('parseLeadMotivationReply', () => {
     ['construi4', 'build'],
     ['como inversión', 'invest'],
     ['quiero invertir', 'invest'],
-    ['solo explorando', 'exploring'],
-    ['solo mirando', 'exploring'],
+    ['solo explorando', 'invest'],
+    ['solo mirando', 'invest'],
     ['vacaciones', 'leisure'],
   ] as const)('maps %s to %s', (inputText, expectedMotivation) => {
     expect(parseLeadMotivationReply(inputText)).toBe(expectedMotivation);

@@ -42,7 +42,8 @@ const MOTIVATION_RULES: readonly { readonly motivation: LeadMotivation; readonly
     stems: ['ocio', 'vacacion', 'vacaciones', 'descanso', 'leisure', 'finde', 'fines', 'escapar'],
   },
   {
-    motivation: 'exploring',
+    /** Free-text “explorar” follows the same path as Inversión (no soft explore dead-end). */
+    motivation: 'invest',
     stems: ['explorando', 'explorar', 'mirando', 'solo mirando', 'curioseando', 'exploring', 'informacion', 'cotizar'],
   },
 ];

@@ -22,7 +22,6 @@ import {
 import {
   LEAD_AGENT_FALLBACK_ASK_MOTIVATION_REPLY,
   LEAD_AGENT_FALLBACK_BUYER_CONTINUE_REPLY,
-  LEAD_AGENT_FALLBACK_EXPLORING_REPLY,
   LEAD_AGENT_FALLBACK_REPLY,
   LEAD_AGENT_OPT_OUT_REPLY,
 } from './constants/lead-agent.constants';
@@ -70,7 +69,8 @@ const hasConfirmedProjectGate = (resolved: ResolvedLeadProject): boolean =>
 const MOTIVATION_BY_REPLY_ID: Readonly<Record<string, NonNullable<LeadProfile['motivation']>>> = {
   [REPLY_ID.motivationBuild]: 'build',
   [REPLY_ID.motivationInvest]: 'invest',
-  [REPLY_ID.motivationExploring]: 'exploring',
+  /** Legacy mot:exploring taps continue like Inversión (payment path). */
+  [REPLY_ID.motivationExploring]: 'invest',
 };
 
 const BUYER_MOTIVATIONS: ReadonlySet<NonNullable<LeadProfile['motivation']>> = new Set([
@@ -216,13 +216,15 @@ export class LeadAgentEngineService {
       adoptedMotivation,
       { ...(tappedCapture?.profilePatch ?? {}), ...paymentProfilePatch, ...(lotPreferencePatch ?? {}) },
     );
+    const nextCallTap = this.findPendingReplyId(input.pendingMessages, REPLY_ID.nextCall);
+    const nextQuestionTap = this.findPendingReplyId(input.pendingMessages, REPLY_ID.nextQuestion);
     const canOfferCallForPrompt = isLeadQualifiedToOfferCall({
       projectId: resolved.projectId,
       motivation: profileForPrompt.motivation,
       step: session.step,
+      /** Explicit Contactar asesor tap may open agenda with project only. */
+      explicitlyRequestedCall: nextCallTap !== undefined,
     });
-    const nextCallTap = this.findPendingReplyId(input.pendingMessages, REPLY_ID.nextCall);
-    const nextQuestionTap = this.findPendingReplyId(input.pendingMessages, REPLY_ID.nextQuestion);
     const adoptedPaymentThisTurn =
       tappedCapture?.field === 'paymentMethod' || freeTextPayment !== undefined;
     const forceAfterCash = this.guidedPath.shouldForceScheduleAfterCash({
@@ -879,27 +881,6 @@ export class LeadAgentEngineService {
       step: session.step,
     });
     if (!canOfferCall) {
-      if (profile.motivation === 'exploring') {
-        const draft = this.buildContinueFallbackDraft(
-          session,
-          LEAD_AGENT_FALLBACK_EXPLORING_REPLY,
-          profile,
-          signals,
-        );
-        const motivationOutbound = this.buildMotivationButtonsOutbound(
-          resolved,
-          profile,
-          tappedMotivation !== undefined,
-          true,
-        );
-        return {
-          transition: this.buildTransition(session, resolved, {
-            ...draft,
-            outbound: [...draft.outbound, ...motivationOutbound],
-          }),
-          usedFaqIds: [],
-        };
-      }
       const projectTeaser = this.buildProjectTeaserOutbound(resolved);
       const motivationOutbound = this.buildMotivationButtonsOutbound(
         resolved,
@@ -1179,7 +1160,13 @@ export class LeadAgentEngineService {
     const paymentButtons = this.buildPaymentButtonsIfMissing(args);
     if (paymentButtons.length > 0) return paymentButtons;
     const financingPicker = this.buildFinancingLotPickerIfMissing(args);
-    if (financingPicker.length > 0) return financingPicker;
+    if (financingPicker.length > 0) {
+      return this.withAdvisorCallCta(
+        financingPicker,
+        canOfferCall && !isBooked,
+        LEAD_TEMPLATES.askScheduleCallAfterFinancing,
+      );
+    }
     const guided = this.guidedPath.buildOutbound({
       project: args.resolved.knowledge,
       pricePolicy: args.pricePolicy,
@@ -1200,7 +1187,11 @@ export class LeadAgentEngineService {
       (plan) => plan.kind === 'buttons' || plan.kind === 'list',
     );
     if (financingIsInteractive || guided.sentFinancing) {
-      return [...guided.financing];
+      return this.withAdvisorCallCta(
+        [...guided.financing],
+        canOfferCall && !isBooked,
+        LEAD_TEMPLATES.askScheduleCallAfterFinancing,
+      );
     }
     const guidedPlans = [...guided.cashAck, ...guided.nextStep];
     if (guidedPlans.length > 0) {
@@ -1342,6 +1333,7 @@ export class LeadAgentEngineService {
   /**
    * Appends motivation reply buttons when the project gate is open and motivation is still unknown or exploring.
    * Short body when text already precedes; full ask when buttons are the sole outbound.
+   * Motivation picker already includes Contactar asesor as the third button.
    */
   private buildMotivationButtonsOutbound(
     resolved: ResolvedLeadProject,
@@ -1355,6 +1347,25 @@ export class LeadAgentEngineService {
     const body = hasPrecedingText ? LEAD_TEMPLATES.askMotivationChoice : soleAskBody;
     const plans = this.transitions.buildAskMotivation(body).outbound;
     return hasPrecedingText ? withReplyGap(plans) : [...plans];
+  }
+
+  /**
+   * Appends a follow-up Contactar asesor message when the prior interactive already filled the 3-button limit.
+   */
+  private withAdvisorCallCta(
+    plans: readonly OutboundMessagePlan[],
+    shouldAppend: boolean,
+    body: string = LEAD_TEMPLATES.askScheduleCallCta,
+  ): OutboundMessagePlan[] {
+    if (!shouldAppend || plans.length === 0) return [...plans];
+    const alreadyHasCall = plans.some(
+      (plan) =>
+        (plan.kind === 'buttons' || plan.kind === 'list') &&
+        (plan.options ?? []).some((option) => option.id === REPLY_ID.nextCall),
+    );
+    if (alreadyHasCall) return [...plans];
+    const callCta = this.transitions.buildAskScheduleCall(body).outbound;
+    return [...plans, ...withReplyGap(callCta)];
   }
 
   /** One interactive capture field per turn (time / payment / urgency / decision). */

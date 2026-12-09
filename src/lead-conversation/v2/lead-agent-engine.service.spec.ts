@@ -6,7 +6,6 @@ import type { StepTransition } from '../types/step-transition.type';
 import {
   LEAD_AGENT_FALLBACK_ASK_MOTIVATION_REPLY,
   LEAD_AGENT_FALLBACK_BUYER_CONTINUE_REPLY,
-  LEAD_AGENT_FALLBACK_EXPLORING_REPLY,
   LEAD_AGENT_FALLBACK_REPLY,
   LEAD_AGENT_OPT_OUT_REPLY,
 } from './constants/lead-agent.constants';
@@ -116,7 +115,7 @@ const mockProjectPicker: StepTransition = {
 const motivationOptions = [
   { id: 'mot:build', title: '🏗️ Construir' },
   { id: 'mot:invest', title: '📈 Inversión' },
-  { id: 'mot:exploring', title: '👀 Solo explorando' },
+  { id: 'next:call', title: LEAD_TEMPLATES.nextStepCallOption },
 ] as const;
 
 const buildAskMotivationTransition = (body: string): StepTransition => ({
@@ -173,7 +172,17 @@ const buildEngine = (
     })),
     buildAskPaymentCapture: jest.fn().mockReturnValue({
       nextStep: LeadConversationStep.V2Conversation,
-      outbound: [{ kind: 'buttons', body: 'pago', options: [] }],
+      outbound: [
+        {
+          kind: 'buttons',
+          body: 'pago',
+          options: [
+            { id: 'pay:financed', title: '💰 Financiado' },
+            { id: 'pay:cash', title: '💵 De contado' },
+            { id: 'next:call', title: LEAD_TEMPLATES.nextStepCallOption },
+          ],
+        },
+      ],
       expectsReply: true,
     }),
     buildFinancingOffer: jest.fn().mockReturnValue({
@@ -205,6 +214,17 @@ const buildEngine = (
     buildAskNextStep: jest.fn().mockReturnValue({
       nextStep: LeadConversationStep.V2Conversation,
       outbound: [{ kind: 'buttons', body: 'siguiente', options: [] }],
+      expectsReply: true,
+    }),
+    buildAskScheduleCall: jest.fn().mockReturnValue({
+      nextStep: LeadConversationStep.V2Conversation,
+      outbound: [
+        {
+          kind: 'buttons',
+          body: LEAD_TEMPLATES.askScheduleCallCta,
+          options: [{ id: 'next:call', title: LEAD_TEMPLATES.nextStepCallOption }],
+        },
+      ],
       expectsReply: true,
     }),
     buildAskUrgency: jest.fn().mockReturnValue({
@@ -306,14 +326,36 @@ describe('LeadAgentEngineService.executeTurn', () => {
       usedFaqIds: ['f1'],
       unansweredQuestion: '¿Hay descuento?',
     });
-    const { engine } = buildEngine(inputTurn);
+    const { engine, mockGuidedPath } = buildEngine(inputTurn);
+    mockGuidedPath.buildOutbound.mockReturnValue({
+      financing: [],
+      nextStep: [
+        {
+          kind: 'buttons',
+          body: 'siguiente',
+          options: [{ id: 'next:call', title: LEAD_TEMPLATES.nextStepCallOption }],
+          delayMs: LEAD_AGENT_REPLY_GAP_MS,
+        },
+      ],
+      cashAck: [],
+      sentFinancing: false,
+    });
     const actualOutcome = await engine.executeTurn(
       buildInput(buildSession({ leadProfile: { motivation: 'invest', paymentMethod: 'financed' } })),
     );
     const { transition } = actualOutcome;
+    expect(mockGuidedPath.buildOutbound).toHaveBeenCalledWith(
+      expect.objectContaining({ canOfferCall: true, usedFaqIds: ['f1'] }),
+    );
     expect(transition.outbound).toEqual([
       { kind: 'text', body: 'Qué bien, es una buena zona.' },
       { kind: 'text', body: '¿Piensas pagar de contado o financiado?', delayMs: LEAD_AGENT_REPLY_GAP_MS },
+      {
+        kind: 'buttons',
+        body: 'siguiente',
+        options: [{ id: 'next:call', title: LEAD_TEMPLATES.nextStepCallOption }],
+        delayMs: LEAD_AGENT_REPLY_GAP_MS,
+      },
     ]);
     expect(transition.nextStep).toBe(LeadConversationStep.V2Conversation);
     expect(transition.expectsReply).toBe(true);
@@ -329,10 +371,11 @@ describe('LeadAgentEngineService.executeTurn', () => {
     expect(actualOutcome.unansweredQuestion).toBe('¿Hay descuento?');
   });
 
-  it('falls back to a single motivation buttons message when the LLM fails with a project but no buyer motivation', async () => {
+  it('falls back to motivation buttons with Contactar asesor when the LLM fails with a project but no buyer motivation', async () => {
     const { engine, mockTransitions } = buildEngine(null);
     const { transition } = await engine.executeTurn(buildInput());
     expect(mockTransitions.buildAskMotivation).toHaveBeenCalledWith(LEAD_AGENT_FALLBACK_ASK_MOTIVATION_REPLY);
+    expect(mockTransitions.buildAskScheduleCall).not.toHaveBeenCalled();
     expect(transition.outbound).toHaveLength(1);
     expect(transition.outbound[0]).toMatchObject({
       kind: 'buttons',
@@ -340,9 +383,10 @@ describe('LeadAgentEngineService.executeTurn', () => {
       options: expect.arrayContaining([
         expect.objectContaining({ id: 'mot:build' }),
         expect.objectContaining({ id: 'mot:invest' }),
-        expect.objectContaining({ id: 'mot:exploring' }),
+        expect.objectContaining({ id: 'next:call' }),
       ]),
     });
+    expect(transition.outbound[0].options?.some((option) => option.id === 'mot:exploring')).toBe(false);
     expect(transition.nextStep).toBe(LeadConversationStep.V2Conversation);
     expect(transition.sessionPatch?.leadProfile?.stage).not.toBe('booking');
     expect(mockTransitions.buildAskSchedule).not.toHaveBeenCalled();
@@ -417,7 +461,15 @@ describe('LeadAgentEngineService.executeTurn', () => {
     );
     expect(mockTransitions.buildAskPaymentCapture).toHaveBeenCalledWith(LEAD_TEMPLATES.askPaymentCapturePicker);
     expect(transition.outbound).toHaveLength(1);
-    expect(transition.outbound[0]).toMatchObject({ kind: 'buttons', body: 'pago' });
+    expect(transition.outbound[0]).toMatchObject({
+      kind: 'buttons',
+      body: 'pago',
+      options: expect.arrayContaining([
+        expect.objectContaining({ id: 'pay:financed' }),
+        expect.objectContaining({ id: 'pay:cash' }),
+        expect.objectContaining({ id: 'next:call' }),
+      ]),
+    });
     expect(mockTransitions.buildAskTimeToBuy).not.toHaveBeenCalled();
     expect(mockTransitions.buildAskSchedule).not.toHaveBeenCalled();
     expect(transition.nextStep).toBe(LeadConversationStep.V2Conversation);
@@ -434,23 +486,17 @@ describe('LeadAgentEngineService.executeTurn', () => {
     expect(mockTransitions.buildAskSchedule).not.toHaveBeenCalled();
   });
 
-  it('acknowledges exploring on LLM fail and appends short-body motivation buttons for re-qualify', async () => {
+  it('maps solo explorando like Inversión on LLM fail and asks payment', async () => {
     const { engine, mockTransitions } = buildEngine(null);
     const { transition } = await engine.executeTurn({
       ...buildInput(),
       pendingMessages: [{ text: 'solo explorando' }],
     });
-    expect(transition.outbound[0]).toEqual({ kind: 'text', body: LEAD_AGENT_FALLBACK_EXPLORING_REPLY });
-    expect(mockTransitions.buildAskMotivation).toHaveBeenCalledWith('Para orientarte mejor, indícame el motivo de compra:');
-    expect(transition.outbound[1]).toMatchObject({
-      kind: 'buttons',
-      body: 'Para orientarte mejor, indícame el motivo de compra:',
-      delayMs: LEAD_AGENT_REPLY_GAP_MS,
-      options: expect.arrayContaining([expect.objectContaining({ id: 'mot:build' })]),
-    });
+    expect(mockTransitions.buildAskPaymentCapture).toHaveBeenCalled();
+    expect(transition.outbound[0]).toMatchObject({ kind: 'buttons', body: 'pago' });
     expect(transition.nextStep).toBe(LeadConversationStep.V2Conversation);
-    expect(transition.sessionPatch?.leadProfile?.motivation).toBe('exploring');
-    expect(transition.sessionPatch?.scoreSignals ?? []).not.toContain('motivation_known');
+    expect(transition.sessionPatch?.leadProfile?.motivation).toBe('invest');
+    expect(transition.sessionPatch?.scoreSignals).toContain('motivation_known');
     expect(mockTransitions.buildAskSchedule).not.toHaveBeenCalled();
   });
 
@@ -531,6 +577,7 @@ describe('LeadAgentEngineService.executeTurn', () => {
       }),
     );
     expect(mockTransitions.buildAskMotivation).toHaveBeenCalledWith(LEAD_TEMPLATES.askMotivationChoice);
+    expect(mockTransitions.buildAskScheduleCall).not.toHaveBeenCalled();
     expect(transition.outbound).toHaveLength(2);
     expect(transition.outbound[0]).toMatchObject({
       kind: 'text',
@@ -540,7 +587,11 @@ describe('LeadAgentEngineService.executeTurn', () => {
       kind: 'buttons',
       body: LEAD_TEMPLATES.askMotivationChoice,
       delayMs: LEAD_AGENT_REPLY_GAP_MS,
-      options: expect.arrayContaining([expect.objectContaining({ id: 'mot:build' })]),
+      options: expect.arrayContaining([
+        expect.objectContaining({ id: 'mot:build' }),
+        expect.objectContaining({ id: 'mot:invest' }),
+        expect.objectContaining({ id: 'next:call' }),
+      ]),
     });
     expect(transition.sessionPatch?.leadProfile?.stage).not.toBe('opening');
   });
@@ -578,13 +629,14 @@ describe('LeadAgentEngineService.executeTurn', () => {
     });
   });
 
-  it('sends only the motivation buttons when the project was already on the session', async () => {
+  it('sends motivation buttons with Contactar asesor when the project was already on the session', async () => {
     const { engine, mockTransitions } = buildEngine(
-      buildTurn({ replies: ['¿Qué te motiva a buscar lote: construir, invertir o descansar?'] }),
+      buildTurn({ replies: ['¿Qué te motiva a buscar lote: construir o invertir?'] }),
     );
     const { transition } = await engine.executeTurn(buildInput());
     expect(mockTransitions.buildProjectTeaser).not.toHaveBeenCalled();
     expect(mockTransitions.buildAskMotivation).toHaveBeenCalledWith(LEAD_TEMPLATES.askMotivationPicker);
+    expect(mockTransitions.buildAskScheduleCall).not.toHaveBeenCalled();
     expect(transition.outbound).toHaveLength(1);
     expect(transition.outbound[0]).toMatchObject({
       kind: 'buttons',
@@ -592,12 +644,12 @@ describe('LeadAgentEngineService.executeTurn', () => {
       options: expect.arrayContaining([
         expect.objectContaining({ id: 'mot:build' }),
         expect.objectContaining({ id: 'mot:invest' }),
-        expect.objectContaining({ id: 'mot:exploring' }),
+        expect.objectContaining({ id: 'next:call' }),
       ]),
     });
   });
 
-  it('adopts mot:build from a tap and sends only Financiado / De contado buttons', async () => {
+  it('adopts mot:build from a tap and sends Financiado / De contado / Contactar asesor', async () => {
     const { engine, mockTransitions } = buildEngine(
       buildTurn({
         replies: ['Excelente, ¿cómo te gustaría manejarlo, con financiación o de contado?'],
@@ -612,20 +664,33 @@ describe('LeadAgentEngineService.executeTurn', () => {
     expect(mockTransitions.buildAskMotivation).not.toHaveBeenCalled();
     expect(mockTransitions.buildAskPaymentCapture).toHaveBeenCalledWith(LEAD_TEMPLATES.askPaymentCapturePicker);
     expect(transition.outbound).toHaveLength(1);
-    expect(transition.outbound[0]).toMatchObject({ kind: 'buttons', body: 'pago' });
+    expect(transition.outbound[0]).toMatchObject({
+      kind: 'buttons',
+      body: 'pago',
+      options: expect.arrayContaining([
+        expect.objectContaining({ id: 'pay:financed' }),
+        expect.objectContaining({ id: 'pay:cash' }),
+        expect.objectContaining({ id: 'next:call' }),
+      ]),
+    });
   });
 
-  it('sends only motivation buttons when exploring is already on the session', async () => {
+  it('re-asks construir/inversión when exploring is already on the session', async () => {
     const { engine, mockTransitions } = buildEngine(buildTurn({ replies: ['Sin problema, cuando quieras.'] }));
     const { transition } = await engine.executeTurn(
       buildInput(buildSession({ leadProfile: { motivation: 'exploring' } })),
     );
     expect(mockTransitions.buildAskMotivation).toHaveBeenCalledWith(LEAD_TEMPLATES.askMotivationPicker);
+    expect(mockTransitions.buildAskScheduleCall).not.toHaveBeenCalled();
     expect(transition.outbound).toHaveLength(1);
     expect(transition.outbound[0]).toMatchObject({
       kind: 'buttons',
       body: LEAD_TEMPLATES.askMotivationPicker,
-      options: expect.arrayContaining([expect.objectContaining({ id: 'mot:build' })]),
+      options: expect.arrayContaining([
+        expect.objectContaining({ id: 'mot:build' }),
+        expect.objectContaining({ id: 'mot:invest' }),
+        expect.objectContaining({ id: 'next:call' }),
+      ]),
     });
   });
 
@@ -926,7 +991,17 @@ Email: carola@test.com`;
       buildInput(buildSession({ leadProfile: { motivation: 'build' } })),
     );
     expect(mockTransitions.buildAskPaymentCapture).toHaveBeenCalledWith(LEAD_TEMPLATES.askPaymentCapturePicker);
-    expect(transition.outbound).toEqual([{ kind: 'buttons', body: 'pago', options: [] }]);
+    expect(transition.outbound).toEqual([
+      {
+        kind: 'buttons',
+        body: 'pago',
+        options: [
+          { id: 'pay:financed', title: '💰 Financiado' },
+          { id: 'pay:cash', title: '💵 De contado' },
+          { id: 'next:call', title: LEAD_TEMPLATES.nextStepCallOption },
+        ],
+      },
+    ]);
     expect(transition.sessionPatch?.leadProfile?.paymentMethod).toBeUndefined();
   });
 
@@ -1031,17 +1106,25 @@ Email: carola@test.com`;
     });
     expect(mockTransitions.buildProjectTeaser).toHaveBeenCalled();
     expect(mockTransitions.buildAskMotivation).toHaveBeenCalled();
+    expect(mockTransitions.buildAskScheduleCall).not.toHaveBeenCalled();
     expect(transition.outbound).toHaveLength(3);
     expect(transition.outbound[0]).toEqual({ kind: 'text', body: 'Hola Camila' });
     expect(transition.outbound[1]).toMatchObject({
       kind: 'text',
       body: expect.stringContaining('Perfecto. 🌿 Valle del Sol'),
     });
-    expect(transition.outbound[2]).toMatchObject({ kind: 'buttons' });
+    expect(transition.outbound[2]).toMatchObject({
+      kind: 'buttons',
+      options: expect.arrayContaining([
+        expect.objectContaining({ id: 'mot:build' }),
+        expect.objectContaining({ id: 'mot:invest' }),
+        expect.objectContaining({ id: 'next:call' }),
+      ]),
+    });
     expect(transition.outbound.some((plan) => plan.body?.includes('¿construyes o inviertes'))).toBe(false);
   });
 
-  it('sends only the payment buttons when motivation is known and payment is missing', async () => {
+  it('sends payment buttons including Contactar asesor when motivation is known and payment is missing', async () => {
     const { engine, mockTransitions } = buildEngine(
       buildTurn({ replies: ['Excelente, ¿financiación o de contado?'] }),
     );
@@ -1054,10 +1137,15 @@ Email: carola@test.com`;
     expect(transition.outbound[0]).toMatchObject({
       kind: 'buttons',
       body: 'pago',
+      options: expect.arrayContaining([
+        expect.objectContaining({ id: 'pay:financed' }),
+        expect.objectContaining({ id: 'pay:cash' }),
+        expect.objectContaining({ id: 'next:call' }),
+      ]),
     });
   });
 
-  it('adopts pay:financed and sends only the monthly lot picker', async () => {
+  it('adopts pay:financed and sends the monthly lot picker plus Contactar asesor', async () => {
     const { engine, mockTransitions } = buildEngine(
       buildTurn({
         replies: ['Excelente, la financiación te da mucha flexibilidad.'],
@@ -1072,10 +1160,15 @@ Email: carola@test.com`;
     expect(outcome.capturePatch).toMatchObject({ paymentMethod: 'financing' });
     expect(mockTransitions.buildAskPaymentCapture).not.toHaveBeenCalled();
     expect(mockTransitions.buildFinancingLotPicker).toHaveBeenCalled();
-    expect(outcome.transition.outbound).toHaveLength(1);
+    expect(mockTransitions.buildAskScheduleCall).toHaveBeenCalledWith(LEAD_TEMPLATES.askScheduleCallAfterFinancing);
+    expect(outcome.transition.outbound).toHaveLength(2);
     expect(outcome.transition.outbound[0]).toMatchObject({
       kind: 'buttons',
       options: expect.arrayContaining([expect.objectContaining({ id: 'lot:300' })]),
+    });
+    expect(outcome.transition.outbound[1]).toMatchObject({
+      kind: 'buttons',
+      options: expect.arrayContaining([expect.objectContaining({ id: 'next:call' })]),
     });
   });
 
@@ -1115,9 +1208,14 @@ Email: carola@test.com`;
     });
     expect(outcome.transition.sessionPatch?.leadProfile?.paymentMethod).toBe('financed');
     expect(mockTransitions.buildFinancingLotPicker).toHaveBeenCalled();
+    expect(mockTransitions.buildAskScheduleCall).toHaveBeenCalled();
     expect(outcome.transition.outbound[0]).toMatchObject({
       kind: 'buttons',
       options: expect.arrayContaining([expect.objectContaining({ id: 'lot:300' })]),
+    });
+    expect(outcome.transition.outbound[1]).toMatchObject({
+      kind: 'buttons',
+      options: expect.arrayContaining([expect.objectContaining({ id: 'next:call' })]),
     });
   });
 
@@ -1167,7 +1265,7 @@ Email: carola@test.com`;
     );
     const { transition } = await engine.executeTurn({
       ...buildInput(buildSession({ leadProfile: { motivation: 'build', paymentMethod: 'financed' } })),
-      pendingMessages: [{ text: 'Hablar con asesor', replyId: 'next:call' }],
+      pendingMessages: [{ text: 'Contactar asesor', replyId: 'next:call' }],
     });
     expect(mockTransitions.buildAskSchedule).toHaveBeenCalled();
     expect(transition.nextStep).toBe(LeadConversationStep.AskSchedule);

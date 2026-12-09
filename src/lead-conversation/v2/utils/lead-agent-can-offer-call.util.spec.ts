@@ -51,4 +51,15 @@ describe('isLeadQualifiedToOfferCall', () => {
       }),
     ).toBe(false);
   });
+
+  it('is true with project when the customer explicitly requested a call', () => {
+    expect(
+      isLeadQualifiedToOfferCall({
+        step: LeadConversationStep.V2Conversation,
+        projectId: 'p1',
+        motivation: 'exploring',
+        explicitlyRequestedCall: true,
+      }),
+    ).toBe(true);
+  });
 });

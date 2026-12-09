@@ -105,9 +105,10 @@ export const LEAD_AGENT_FALLBACK_REPLY =
 export const LEAD_AGENT_FALLBACK_ASK_PROJECT_REPLY =
   'Para orientarte bien, ¿qué proyecto te interesa? Puedes decirme el nombre y te ayudo con eso.' as const;
 export const LEAD_AGENT_FALLBACK_ASK_MOTIVATION_REPLY =
-  'Para enviarte solo lo que te sirva: ¿lo estás mirando para construir, como inversión, o solo estás explorando?' as const;
+  'Para enviarte solo lo que te sirva: ¿lo estás mirando para construir o como inversión?' as const;
+/** @deprecated Exploring is no longer a button; free-text “explorar” maps to invest. */
 export const LEAD_AGENT_FALLBACK_EXPLORING_REPLY =
-  'Perfecto, sin compromiso. Cuando quieras te cuento más del proyecto o de las formas de pago; dime qué te gustaría saber.' as const;
+  'Perfecto. Para orientarte mejor, ¿lo miras para construir o como inversión?' as const;
 /** LLM-null with buyer motivation: stay in chat; do not dump the call schedule. */
 export const LEAD_AGENT_FALLBACK_BUYER_CONTINUE_REPLY =
   'Listo, gracias por contarme. ¿Qué te gustaría saber del proyecto? Puedo ayudarte con ubicación, planos o formas de pago.' as const;

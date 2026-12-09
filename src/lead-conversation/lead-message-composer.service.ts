@@ -60,12 +60,12 @@ export class LeadMessageComposerService {
     return [this.buildChoiceMessage(body, options, LEAD_TEMPLATES.askProjectListButton)];
   }
 
-  /** V2 motivation reply buttons (construir / inversión / explorando). */
+  /** V2 motivation reply buttons (construir / inversión / contactar asesor). */
   composeAskMotivation(body: string = LEAD_TEMPLATES.askMotivationPicker): OutboundMessagePlan[] {
     const options: OutboundOption[] = [
       { id: REPLY_ID.motivationBuild, title: LEAD_TEMPLATES.motivationBuildOption },
       { id: REPLY_ID.motivationInvest, title: LEAD_TEMPLATES.motivationInvestOption },
-      { id: REPLY_ID.motivationExploring, title: LEAD_TEMPLATES.motivationExploringOption },
+      { id: REPLY_ID.nextCall, title: LEAD_TEMPLATES.nextStepCallOption },
     ];
     return [this.buildChoiceMessage(body, options)];
   }
@@ -97,11 +97,12 @@ export class LeadMessageComposerService {
     return [this.buildChoiceMessage(body, options, LEAD_TEMPLATES.askTimeToBuyListButton)];
   }
 
-  /** V2 payment capture buttons: Financiado / De contado. */
+  /** V2 payment capture buttons: Financiado / De contado / Contactar asesor. */
   composeAskPaymentCapture(body: string = LEAD_TEMPLATES.askPaymentCapturePicker): OutboundMessagePlan[] {
     const options: OutboundOption[] = [
       { id: REPLY_ID.paymentFinanced, title: LEAD_TEMPLATES.paymentFinancedOption },
       { id: REPLY_ID.paymentCash, title: LEAD_TEMPLATES.paymentCashOption },
+      { id: REPLY_ID.nextCall, title: LEAD_TEMPLATES.nextStepCallOption },
     ];
     return [this.buildChoiceMessage(body, options)];
   }
@@ -198,6 +199,12 @@ export class LeadMessageComposerService {
     return [this.buildChoiceMessage(body, options)];
   }
 
+  /** Qualified continue: single schedule-call button (no "otra duda"). */
+  composeAskScheduleCall(body: string = LEAD_TEMPLATES.askScheduleCallCta): OutboundMessagePlan[] {
+    const options: OutboundOption[] = [{ id: REPLY_ID.nextCall, title: LEAD_TEMPLATES.nextStepCallOption }];
+    return [this.buildChoiceMessage(body, options)];
+  }
+
   /** V2 urgency reply buttons. */
   composeAskUrgency(body: string = LEAD_TEMPLATES.askUrgencyPicker): OutboundMessagePlan[] {
     const options: OutboundOption[] = [
@@ -254,6 +261,7 @@ export class LeadMessageComposerService {
     const options: OutboundOption[] = [
       { id: REPLY_ID.paymentFinanced, title: LEAD_TEMPLATES.paymentFinancedOption },
       { id: REPLY_ID.paymentCash, title: LEAD_TEMPLATES.paymentCashOption },
+      { id: REPLY_ID.nextCall, title: LEAD_TEMPLATES.nextStepCallOption },
     ];
     return [this.buildChoiceMessage(this.render(LEAD_TEMPLATES.askPayment, firstName), options)];
   }

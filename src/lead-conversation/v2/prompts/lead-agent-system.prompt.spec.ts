@@ -8,6 +8,13 @@ describe('buildLeadAgentSystemPrompt', () => {
     expect(prompt).toContain('action "continue"');
     expect(prompt).toContain('wants_call');
     expect(prompt).toContain('botones de siguiente paso');
+    expect(prompt).toContain('Contactar asesor cuando canOfferCall');
+    expect(prompt).toContain('nunca ofrezcas domingo');
+  });
+
+  it('presents itself as an AI assistant that can guide or contact an advisor', () => {
+    expect(prompt).toContain('el asistente con IA de La Ceiba');
+    expect(prompt).toContain('orientar a contacto con un asesor');
   });
 
   it('asks for a warm tone without pushy schedule closers', () => {
