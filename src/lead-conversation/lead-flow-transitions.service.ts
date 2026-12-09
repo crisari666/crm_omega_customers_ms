@@ -104,6 +104,15 @@ export class LeadFlowTransitionsService {
     };
   }
 
+  /** Always-on schedule CTA for buyer-qualified continue turns (call button only). */
+  buildAskScheduleCall(body?: string): StepTransition {
+    return {
+      nextStep: LeadConversationStep.V2Conversation,
+      outbound: this.composer.composeAskScheduleCall(body),
+      expectsReply: true,
+    };
+  }
+
   buildAskUrgency(body?: string): StepTransition {
     return {
       nextStep: LeadConversationStep.V2Conversation,

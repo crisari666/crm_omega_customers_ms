@@ -115,6 +115,22 @@ describe('LeadCallSlotService', () => {
       expect(actualSlots[0].start.toISOString()).toBe('2026-10-19T14:00:00.000Z');
     });
 
+    it('never returns a Bogota Sunday among free slots', async () => {
+      const wednesday = new Date('2026-10-14T21:00:00.000Z');
+      const actualSlots = await service.findFreeSlots('morning', wednesday);
+      expect(actualSlots.map((slot) => slot.start.toISOString()).some((iso) => iso.startsWith('2026-10-18'))).toBe(
+        false,
+      );
+    });
+
+    it('offers Saturday morning when the lookahead reaches that day first', async () => {
+      const fridayEvening = new Date('2026-10-17T01:00:00.000Z');
+      const actualSlots = await service.findFreeSlots('morning', fridayEvening);
+      const starts = actualSlots.map((slot) => slot.start.toISOString());
+      expect(starts).toContain('2026-10-17T14:00:00.000Z');
+      expect(starts.some((iso) => iso.startsWith('2026-10-18'))).toBe(false);
+    });
+
     it('rolls night slots to the next day at 21:00 Bogota', async () => {
       const ninePm = new Date('2026-10-15T02:00:00.000Z');
       const actualSlots = await service.findFreeSlots('night', ninePm);

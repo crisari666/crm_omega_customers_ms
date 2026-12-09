@@ -14,7 +14,7 @@ const withReplyGap = (plans: readonly OutboundMessagePlan[]): OutboundMessagePla
 
 /**
  * Owns the deterministic V2 path after motive:
- * financed lot picker (monthly cuotas), cash ack, and FAQ next-step buttons.
+ * financed lot picker (monthly cuotas), cash ack, and schedule next-step buttons.
  */
 @Injectable()
 export class LeadAgentGuidedPathService {
@@ -125,7 +125,8 @@ export class LeadAgentGuidedPathService {
   }
 
   /**
-   * FAQ / unanswered only — financed lot picker and Contado go to schedule without these buttons.
+   * Always when canOfferCall (except financing / Contado ack that already opens the agenda).
+   * FAQ / unanswered: question + call. Plain continue: call-only CTA.
    */
   private buildNextStepButtons(
     input: LeadAgentGuidedPathInput,
@@ -135,13 +136,15 @@ export class LeadAgentGuidedPathService {
     if (!input.canOfferCall) return [];
     if (sentFinancing || sentCashAck) return [];
     const unanswered = (input.unansweredQuestion ?? '').trim().length > 0;
-    const shouldOffer = input.usedFaqIds.length > 0 || unanswered;
-    if (!shouldOffer) return [];
-    const body = unanswered
-      ? LEAD_TEMPLATES.offerCallNoAnswer
-      : input.hasPrecedingText
-        ? LEAD_TEMPLATES.askNextStepShort
-        : LEAD_TEMPLATES.askNextStep;
-    return [...this.transitions.buildAskNextStep(body).outbound];
+    const isKnowledgeTurn = input.usedFaqIds.length > 0 || unanswered;
+    if (isKnowledgeTurn) {
+      const body = unanswered
+        ? LEAD_TEMPLATES.offerCallNoAnswer
+        : input.hasPrecedingText
+          ? LEAD_TEMPLATES.askNextStepShort
+          : LEAD_TEMPLATES.askNextStep;
+      return [...this.transitions.buildAskNextStep(body).outbound];
+    }
+    return [...this.transitions.buildAskScheduleCall(LEAD_TEMPLATES.askScheduleCallCta).outbound];
   }
 }
