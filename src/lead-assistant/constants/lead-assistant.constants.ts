@@ -5,8 +5,17 @@ export const LEAD_ASSISTANT_SETTINGS_KEY = 'default' as const;
 /** Singleton key of the recovery sequence document. */
 export const LEAD_RECOVERY_SEQUENCE_KEY = 'default' as const;
 export const LEAD_ASSISTANT_DEFAULT_NAME = 'Verónica' as const;
-export const LEAD_ASSISTANT_DEFAULT_GREETING =
+/** Previous defaults; used to migrate stored settings that still match them. */
+export const LEAD_ASSISTANT_LEGACY_GREETING =
   'Hola {{customerName}}, soy {{assistantName}}, asistente virtual comercial de {{businessName}}.' as const;
+export const LEAD_ASSISTANT_LEGACY_GREETING_AI_LONG =
+  'Hola {{customerName}}, soy {{assistantName}}, el asistente con inteligencia artificial de {{businessName}}. Estoy aquí para guiarte: puedes preguntarme lo que quieras o pedir que te contacte un asesor.' as const;
+export const LEAD_ASSISTANT_LEGACY_GREETINGS: readonly string[] = [
+  LEAD_ASSISTANT_LEGACY_GREETING,
+  LEAD_ASSISTANT_LEGACY_GREETING_AI_LONG,
+];
+export const LEAD_ASSISTANT_DEFAULT_GREETING =
+  'Hola {{customerName}}, soy {{assistantName}}, el asistente con IA de {{businessName}}. Estoy aquí para guiarte: puedes preguntarme lo que quieras o pedir que te contacte un asesor.' as const;
 export const LEAD_REPLY_DEBOUNCE_DEFAULT_SECONDS = 4 as const;
 export const LEAD_REPLY_DEBOUNCE_MIN_SECONDS = 0 as const;
 export const LEAD_REPLY_DEBOUNCE_MAX_SECONDS = 15 as const;

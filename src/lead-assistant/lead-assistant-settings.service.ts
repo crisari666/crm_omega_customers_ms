@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, type UpdateQuery } from 'mongoose';
-import { LEAD_ASSISTANT_SETTINGS_KEY } from './constants/lead-assistant.constants';
+import {
+  LEAD_ASSISTANT_DEFAULT_GREETING,
+  LEAD_ASSISTANT_LEGACY_GREETINGS,
+  LEAD_ASSISTANT_SETTINGS_KEY,
+} from './constants/lead-assistant.constants';
 import type { UpdateLeadAssistantSettingsDto } from './dto/update-lead-assistant-settings.dto';
 import {
   LeadAssistantSettings,
@@ -36,7 +40,7 @@ export class LeadAssistantSettingsService {
 
   /** Returns the settings, creating them (seeding `businessName` from the brand config) when missing. */
   async executeGetOrCreate(): Promise<LeadAssistantSettingsView> {
-    const row = await this.settingsModel
+    let row = await this.settingsModel
       .findOneAndUpdate(
         { key: LEAD_ASSISTANT_SETTINGS_KEY },
         { $setOnInsert: { businessName: this.resolveDefaultBusinessName() } },
@@ -44,6 +48,19 @@ export class LeadAssistantSettingsService {
       )
       .lean()
       .exec();
+    if (LEAD_ASSISTANT_LEGACY_GREETINGS.includes(row.greeting)) {
+      const migrated = await this.settingsModel
+        .findOneAndUpdate(
+          { key: LEAD_ASSISTANT_SETTINGS_KEY, greeting: row.greeting },
+          { $set: { greeting: LEAD_ASSISTANT_DEFAULT_GREETING } },
+          { new: true },
+        )
+        .lean()
+        .exec();
+      if (migrated != null) {
+        row = migrated;
+      }
+    }
     return this.mapView(row);
   }
 

@@ -22,7 +22,8 @@ const mockProject: ProjectKnowledge = {
 const buildInput = (overrides: Partial<LeadAgentPromptInput> = {}): LeadAgentPromptInput => ({
   assistantName: 'Verónica',
   businessName: 'La Ceiba',
-  greeting: 'Hola {{customerName}}, soy {{assistantName}}, asistente virtual comercial de {{businessName}}.',
+  greeting:
+    'Hola {{customerName}}, soy {{assistantName}}, el asistente con IA de {{businessName}}. Estoy aquí para guiarte: puedes preguntarme lo que quieras o pedir que te contacte un asesor.',
   pricePolicy: 'entry_ticket_first',
   session: {
     firstName: 'Camila',
@@ -63,7 +64,9 @@ describe('LeadAgentPromptBuilder', () => {
       buildInput({ history: inputHistory, pendingMessages: [{ text: 'Primera' }, { text: 'Segunda' }] }),
     );
     expect(actualMessages.map((message) => message.role)).toEqual(['system', 'system', 'assistant', 'user', 'user']);
-    expect(actualMessages[0].content).toContain('Eres Verónica, asistente virtual comercial de La Ceiba');
+    expect(actualMessages[0].content).toContain(
+      'Eres Verónica, el asistente con IA de La Ceiba',
+    );
     expect(actualMessages[4].content).toBe('Primera\nSegunda');
   });
 
@@ -77,7 +80,8 @@ describe('LeadAgentPromptBuilder', () => {
       canOfferCall: false,
       profile: { motivation: 'invest' },
       pricePolicy: 'entry_ticket_first',
-      greeting: 'Hola Camila, soy Verónica, asistente virtual comercial de La Ceiba.',
+      greeting:
+        'Hola Camila, soy Verónica, el asistente con IA de La Ceiba. Estoy aquí para guiarte: puedes preguntarme lo que quieras o pedir que te contacte un asesor.',
       isWaitingForSlotChoice: false,
       isAfterBooking: false,
       isFirstMessageFormDump: true,
