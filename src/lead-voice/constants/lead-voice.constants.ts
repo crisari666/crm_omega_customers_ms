@@ -1,0 +1,33 @@
+export const LEAD_VOICE_OUTBOUND_QUEUE = 'lead-voice-outbound' as const;
+export const LEAD_VOICE_OUTBOUND_JOB = 'lead-voice-outbound-dial' as const;
+export const LEAD_VOICE_FLOW_ID_PREFIX = 'lead-voice:' as const;
+export const LEAD_VOICE_EVENT_PATTERN = 'customers.lead_voice.event.v1' as const;
+/** Sync RPC from crm_voice_agent tools during the live call. */
+export const LEAD_VOICE_BOOK_PATTERN = 'customers.lead_voice.book.v1' as const;
+export const LEAD_VOICE_DECLINE_PATTERN = 'customers.lead_voice.decline.v1' as const;
+export const LEAD_VOICE_LIST_SLOTS_PATTERN = 'customers.lead_voice.list_slots.v1' as const;
+export const LEAD_VOICE_SET_MOTIVATION_PATTERN = 'customers.lead_voice.set_motivation.v1' as const;
+export const LEAD_VOICE_SET_PAYMENT_PATTERN = 'customers.lead_voice.set_payment_method.v1' as const;
+export const LEAD_VOICE_MAX_SLOT_OPTIONS = 10;
+export const LEAD_VOICE_CALL_PERIODS = ['morning', 'afternoon', 'night'] as const;
+export type LeadVoiceBuyerMotivation = 'build' | 'invest';
+export const LEAD_VOICE_BUYER_MOTIVATIONS = ['build', 'invest'] as const;
+export type LeadVoicePaymentMethod = 'financed' | 'cash';
+export const LEAD_VOICE_PAYMENT_METHODS = ['financed', 'cash'] as const;
+
+export function buildLeadVoiceFlowId(sessionId: string): string {
+  return `${LEAD_VOICE_FLOW_ID_PREFIX}${sessionId}`;
+}
+
+export function buildLeadVoiceOutboundJobId(sessionId: string): string {
+  return `lead-voice-outbound-${sessionId}`;
+}
+
+export function parseLeadVoiceSessionId(flowId: string): string | null {
+  const trimmed = flowId.trim();
+  if (!trimmed.startsWith(LEAD_VOICE_FLOW_ID_PREFIX)) {
+    return null;
+  }
+  const sessionId = trimmed.slice(LEAD_VOICE_FLOW_ID_PREFIX.length).trim();
+  return sessionId.length > 0 ? sessionId : null;
+}
