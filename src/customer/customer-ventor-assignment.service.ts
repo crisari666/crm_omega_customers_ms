@@ -164,13 +164,22 @@ export class CustomerVentorAssignmentService {
     return this.getMetaCampaignAssignmentWindowHours();
   }
 
-  async executeFindVentorById(ventorId: string): Promise<VentorAssignmentCandidate | null> {
+  /**
+   * Physical assignment pool only (WhatsApp inbound reply / load-balance eligibility).
+   */
+  async executeFindPhysicalVentorById(
+    ventorId: string,
+  ): Promise<VentorAssignmentCandidate | null> {
     const trimmed = ventorId.trim();
     if (trimmed.length === 0) {
       return null;
     }
     const ventors = await this.executeFetchPhysicalVentors();
     return ventors.find((row) => row.id === trimmed) ?? null;
+  }
+
+  async executeFindVentorById(ventorId: string): Promise<VentorAssignmentCandidate | null> {
+    return this.executeFindPhysicalVentorById(ventorId);
   }
 
   getFlowCompletedAssignmentWindowDays(): number {
@@ -197,18 +206,15 @@ export class CustomerVentorAssignmentService {
   }
 
   private async executeFetchInternalVentors(pathSegment: string): Promise<VentorAssignmentCandidate[]> {
-    const baseUrl = (this.configService.get<string>('officeBackInternal.baseUrl', '') ?? '').trim();
-    const apiKey = (this.configService.get<string>('officeBackInternal.apiKey', '') ?? '').trim();
-    if (baseUrl === '' || apiKey === '') {
-      // this.logger.warn('officeBackInternal baseUrl or apiKey missing; cannot load ventors');
+    const credentials = this.resolveOfficeInternalCredentials();
+    if (credentials == null) {
       return [];
     }
-    const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-    const url = `${normalizedBase}internal/ventors/${pathSegment}`;
+    const url = `${credentials.normalizedBase}internal/ventors/${pathSegment}`;
     try {
       const response = await fetch(url, {
         method: 'GET',
-        headers: { 'X-Internal-Key': apiKey },
+        headers: { 'X-Internal-Key': credentials.apiKey },
       });
       if (!response.ok) {
         this.logger.warn(`Ventor fetch HTTP ${response.status}`);
@@ -217,19 +223,43 @@ export class CustomerVentorAssignmentService {
       const data = (await response.json()) as { ventors?: VentorAssignmentCandidate[] };
       const rows = Array.isArray(data.ventors) ? data.ventors : [];
       return rows
-        .filter((row) => typeof row.id === 'string' && row.id.length > 0)
-        .map((row) => ({
-          id: row.id,
-          name: typeof row.name === 'string' ? row.name : '',
-          lastName: typeof row.lastName === 'string' ? row.lastName : '',
-          phone: typeof row.phone === 'string' ? row.phone : '',
-          phoneJob: typeof row.phoneJob === 'string' ? row.phoneJob : '',
-          voipPhone: typeof row.voipPhone === 'string' ? row.voipPhone : '',
-        }));
+        .map((row) => this.mapVentorCandidate(row))
+        .filter((row): row is VentorAssignmentCandidate => row != null);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Ventor fetch failed: ${message}`);
       return [];
     }
+  }
+
+  private resolveOfficeInternalCredentials(): {
+    readonly normalizedBase: string;
+    readonly apiKey: string;
+  } | null {
+    const baseUrl = (this.configService.get<string>('officeBackInternal.baseUrl', '') ?? '').trim();
+    const apiKey = (this.configService.get<string>('officeBackInternal.apiKey', '') ?? '').trim();
+    if (baseUrl === '' || apiKey === '') {
+      return null;
+    }
+    return {
+      normalizedBase: baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`,
+      apiKey,
+    };
+  }
+
+  private mapVentorCandidate(
+    row: VentorAssignmentCandidate | undefined,
+  ): VentorAssignmentCandidate | null {
+    if (row == null || typeof row.id !== 'string' || row.id.length === 0) {
+      return null;
+    }
+    return {
+      id: row.id,
+      name: typeof row.name === 'string' ? row.name : '',
+      lastName: typeof row.lastName === 'string' ? row.lastName : '',
+      phone: typeof row.phone === 'string' ? row.phone : '',
+      phoneJob: typeof row.phoneJob === 'string' ? row.phoneJob : '',
+      voipPhone: typeof row.voipPhone === 'string' ? row.voipPhone : '',
+    };
   }
 }

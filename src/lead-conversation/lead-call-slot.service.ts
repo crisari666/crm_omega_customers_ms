@@ -13,6 +13,8 @@ import {
 } from '../ventor-schedule/schemas/ventor-schedule-event.schema';
 import {
   BOGOTA_UTC_OFFSET_HOURS,
+  CALL_PERIOD_WINDOWS,
+  CALL_SLOT_MINUTES,
   CALL_SLOT_MS,
   DAY_MS,
   DEFAULT_CALL_SLOT_LOOKAHEAD_DAYS,
@@ -27,6 +29,7 @@ import {
 } from './schemas/lead-conversation-session.schema';
 import type { BookCallSlotResult } from './types/book-call-slot-result.type';
 import type { LeadCallPeriod } from './types/lead-call-period.type';
+import type { LeadCallSlotOptions } from './types/lead-call-slot-options.type';
 import type { LeadCallSlot } from './types/lead-call-slot.type';
 import { buildPeriodSlotStarts } from './utils/build-period-slot-starts.util';
 import { findCallPeriod } from './utils/find-call-period.util';
@@ -44,12 +47,21 @@ type BookSlotInput = {
   readonly profileName?: string;
   readonly slotStart: Date;
   readonly now?: Date;
+  readonly options?: LeadCallSlotOptions;
+};
+
+type ResolvedSlotConfig = {
+  readonly slotMinutes: number;
+  readonly slotMs: number;
+  readonly periodWindows: NonNullable<LeadCallSlotOptions['periodWindows']>;
+  readonly calendarMode: NonNullable<LeadCallSlotOptions['calendarMode']>;
+  readonly maxOptions: number;
 };
 
 /**
- * 30-minute lead call slots backed by `ventor_schedule_events` (type `call`).
- * Unassigned leads: a slot is free when ≥1 `assignAdvanceLeads` user is free.
- * Already-assigned leads: only that ventor's free times (no pool fallback).
+ * Lead call slots backed by `ventor_schedule_events` (type `call`).
+ * Default (WhatsApp): 30 min, assignee-only when `assignedTo` is set.
+ * Voice can pass `pool_preferred` + shorter slot options.
  */
 @Injectable()
 export class LeadCallSlotService {
@@ -65,27 +77,42 @@ export class LeadCallSlotService {
   ) {}
 
   /**
-   * Up to 10 free slots of the period, soonest first, within the lookahead days.
-   * When `customerId` has `assignedTo`, only that ventor's calendar is considered.
+   * Free slots of the period, soonest first, within the lookahead days.
+   * Default: when `customerId` has `assignedTo`, only that ventor's calendar.
+   * `pool_preferred`: any advance-leads user free counts (preferred still used at book time).
    */
   async findFreeSlots(
     period: LeadCallPeriod,
     now: Date = new Date(),
     customerId?: Types.ObjectId,
+    options?: LeadCallSlotOptions,
   ): Promise<LeadCallSlot[]> {
-    const userIds = await this.resolveBookableUserIds(customerId);
+    const config = resolveSlotConfig(options);
+    const userIds = await this.resolveBookableUserIds(customerId, undefined, config.calendarMode);
     if (userIds.length === 0) return [];
-    const starts = buildPeriodSlotStarts({ period, now, lookaheadDays: this.getLookaheadDays() });
+    const starts = buildPeriodSlotStarts({
+      period,
+      now,
+      lookaheadDays: this.getLookaheadDays(),
+      slotMinutes: config.slotMinutes,
+      periodWindows: config.periodWindows,
+    });
     if (starts.length === 0) return [];
-    const busy = await this.findBusyEvents(userIds, starts[0], new Date(starts[starts.length - 1].getTime() + CALL_SLOT_MS));
+    const busy = await this.findBusyEvents(
+      userIds,
+      starts[0],
+      new Date(starts[starts.length - 1].getTime() + config.slotMs),
+      config.slotMs,
+    );
     return starts
-      .filter((start) => findFreeUserIds(userIds, busy, start).length > 0)
-      .slice(0, MAX_CALL_SLOT_OPTIONS)
+      .filter((start) => findFreeUserIds(userIds, busy, start, config.slotMs).length > 0)
+      .slice(0, config.maxOptions)
       .map((start) => ({ start, period }));
   }
 
   /**
-   * Books the slot: assignee-only when `assignedTo` is set; else least-loaded free advance-leads user.
+   * Books the slot. Default assignee-only when `assignedTo` is set.
+   * `pool_preferred`: prefer assignee when free, else least-loaded free advance-leads user.
    * Idempotent per session: an existing pending booking at the same start is returned as is.
    */
   async bookSlot({
@@ -95,8 +122,10 @@ export class LeadCallSlotService {
     profileName,
     slotStart,
     now = new Date(),
+    options,
   }: BookSlotInput): Promise<BookCallSlotResult> {
-    if (!this.isBookableStart(slotStart, now)) return { booked: false };
+    const config = resolveSlotConfig(options);
+    if (!this.isBookableStart(slotStart, now, config)) return { booked: false };
     const existing = await this.findPendingSessionCall(sessionId);
     if (existing && existing.scheduledAt.getTime() === slotStart.getTime()) {
       await this.executeUnifyCustomerOnBook({
@@ -115,15 +144,20 @@ export class LeadCallSlotService {
       });
     }
     const preferredVentorId = await this.resolvePreferredBookVentorId(customerId);
-    const userIds = await this.resolveBookableUserIds(customerId, preferredVentorId);
-    const busy = await this.findBusyEvents(userIds, slotStart, new Date(slotStart.getTime() + CALL_SLOT_MS));
-    const freeUserIds = findFreeUserIds(userIds, busy, slotStart);
-    const candidates =
-      preferredVentorId != null
-        ? freeUserIds.includes(preferredVentorId)
-          ? [preferredVentorId]
-          : []
-        : await this.sortByDayLoad(freeUserIds, slotStart);
+    const userIds = await this.resolveBookableUserIds(customerId, preferredVentorId, config.calendarMode);
+    const busy = await this.findBusyEvents(
+      userIds,
+      slotStart,
+      new Date(slotStart.getTime() + config.slotMs),
+      config.slotMs,
+    );
+    const freeUserIds = findFreeUserIds(userIds, busy, slotStart, config.slotMs);
+    const candidates = await this.resolveBookCandidates({
+      preferredVentorId,
+      freeUserIds,
+      slotStart,
+      calendarMode: config.calendarMode,
+    });
     for (const userId of candidates) {
       const created = await this.tryCreateCall({ userId, sessionId, customerId, slotStart });
       if (!created) continue;
@@ -184,13 +218,18 @@ export class LeadCallSlotService {
   }
 
   /**
-   * Bookable calendar owners: assignee-only when `assignedTo` is set; else the advance-leads pool.
-   * `preferredVentorId` avoids a second customer read when the caller already resolved it.
+   * Bookable calendar owners.
+   * `assignee_only`: preferred only when set; else advance-leads pool.
+   * `pool_preferred`: always the full advance-leads pool (preferred is chosen at book time).
    */
   private async resolveBookableUserIds(
     customerId?: Types.ObjectId,
     preferredVentorId?: string,
+    calendarMode: ResolvedSlotConfig['calendarMode'] = 'assignee_only',
   ): Promise<string[]> {
+    if (calendarMode === 'pool_preferred') {
+      return (await this.findAdvanceVentors()).map((ventor) => ventor.id);
+    }
     const preferred =
       preferredVentorId ?? (customerId != null ? await this.resolvePreferredBookVentorId(customerId) : undefined);
     if (preferred != null) {
@@ -199,13 +238,37 @@ export class LeadCallSlotService {
     return (await this.findAdvanceVentors()).map((ventor) => ventor.id);
   }
 
+  private async resolveBookCandidates(input: {
+    readonly preferredVentorId?: string;
+    readonly freeUserIds: readonly string[];
+    readonly slotStart: Date;
+    readonly calendarMode: ResolvedSlotConfig['calendarMode'];
+  }): Promise<string[]> {
+    const { preferredVentorId, freeUserIds, slotStart, calendarMode } = input;
+    if (preferredVentorId != null && freeUserIds.includes(preferredVentorId)) {
+      return [preferredVentorId];
+    }
+    if (calendarMode === 'pool_preferred') {
+      return this.sortByDayLoad(freeUserIds, slotStart);
+    }
+    if (preferredVentorId != null) {
+      return [];
+    }
+    return this.sortByDayLoad(freeUserIds, slotStart);
+  }
+
   /** Free advance-leads users at a slot start (excluding `excludeUserId`), least loaded that day first. */
   async findFreeUserIdsAt(slotStart: Date, excludeUserId?: string): Promise<string[]> {
     const userIds = (await this.findAdvanceVentors())
       .map((ventor) => ventor.id)
       .filter((id) => id !== excludeUserId);
-    const busy = await this.findBusyEvents(userIds, slotStart, new Date(slotStart.getTime() + CALL_SLOT_MS));
-    return this.sortByDayLoad(findFreeUserIds(userIds, busy, slotStart), slotStart);
+    const busy = await this.findBusyEvents(
+      userIds,
+      slotStart,
+      new Date(slotStart.getTime() + CALL_SLOT_MS),
+      CALL_SLOT_MS,
+    );
+    return this.sortByDayLoad(findFreeUserIds(userIds, busy, slotStart, CALL_SLOT_MS), slotStart);
   }
 
   /** Full advance-leads pool from office_back (id + contact phones). */
@@ -254,19 +317,36 @@ export class LeadCallSlotService {
     return fromPhysical ?? undefined;
   }
 
-  private isBookableStart(slotStart: Date, now: Date): boolean {
+  private isBookableStart(slotStart: Date, now: Date, config: ResolvedSlotConfig): boolean {
     const isFarEnough = slotStart.getTime() >= now.getTime() + MIN_SLOT_LEAD_MINUTES * MINUTE_MS;
     const isWithinLookahead = slotStart.getTime() <= now.getTime() + this.getLookaheadDays() * DAY_MS;
-    return isFarEnough && isWithinLookahead && findCallPeriod(slotStart) !== undefined && isCallSlotDayOpen(slotStart, now);
+    return (
+      isFarEnough &&
+      isWithinLookahead &&
+      findCallPeriod(slotStart, {
+        slotMinutes: config.slotMinutes,
+        periodWindows: config.periodWindows,
+      }) !== undefined &&
+      isCallSlotDayOpen(slotStart, now, {
+        slotMinutes: config.slotMinutes,
+        periodWindows: config.periodWindows,
+      })
+    );
   }
 
-  private async findBusyEvents(userIds: readonly string[], from: Date, to: Date): Promise<BusyEvent[]> {
+  private async findBusyEvents(
+    userIds: readonly string[],
+    from: Date,
+    to: Date,
+    slotMs: number,
+  ): Promise<BusyEvent[]> {
     if (userIds.length === 0) return [];
+    const existingEventMs = Math.max(CALL_SLOT_MS, slotMs);
     return this.eventModel
       .find({
         userId: { $in: userIds },
         status: VentorScheduleEventStatus.Pending,
-        scheduledAt: { $gt: new Date(from.getTime() - CALL_SLOT_MS), $lt: to },
+        scheduledAt: { $gt: new Date(from.getTime() - existingEventMs), $lt: to },
       })
       .select({ userId: 1, scheduledAt: 1 })
       .lean<BusyEvent[]>()
@@ -339,14 +419,31 @@ export class LeadCallSlotService {
   }
 }
 
-/** Users with no pending event overlapping `[start, start + 30 min)`. */
-function findFreeUserIds(userIds: readonly string[], busy: readonly BusyEvent[], start: Date): string[] {
-  const slotEnd = start.getTime() + CALL_SLOT_MS;
+function resolveSlotConfig(options?: LeadCallSlotOptions): ResolvedSlotConfig {
+  const slotMinutes = options?.slotMinutes ?? CALL_SLOT_MINUTES;
+  return {
+    slotMinutes,
+    slotMs: slotMinutes * MINUTE_MS,
+    periodWindows: options?.periodWindows ?? CALL_PERIOD_WINDOWS,
+    calendarMode: options?.calendarMode ?? 'assignee_only',
+    maxOptions: options?.maxOptions ?? MAX_CALL_SLOT_OPTIONS,
+  };
+}
+
+/** Users with no pending event overlapping `[start, start + slotMs)`. Existing events treated as WA length. */
+function findFreeUserIds(
+  userIds: readonly string[],
+  busy: readonly BusyEvent[],
+  start: Date,
+  slotMs: number,
+): string[] {
+  const slotEnd = start.getTime() + slotMs;
+  const existingEventMs = Math.max(CALL_SLOT_MS, slotMs);
   const busyUsers = new Set(
     busy
       .filter((event) => {
         const eventStart = new Date(event.scheduledAt).getTime();
-        return eventStart < slotEnd && eventStart + CALL_SLOT_MS > start.getTime();
+        return eventStart < slotEnd && eventStart + existingEventMs > start.getTime();
       })
       .map((event) => event.userId),
   );

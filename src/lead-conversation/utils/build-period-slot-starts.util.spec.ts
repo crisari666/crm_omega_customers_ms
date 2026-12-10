@@ -32,4 +32,23 @@ describe('buildPeriodSlotStarts', () => {
     // 2026-10-17 09:00 Bogota = 14:00Z
     expect(saturdayStarts.map((start) => start.toISOString())).toContain('2026-10-17T14:00:00.000Z');
   });
+
+  it('with voice 15-min options steps by 15 and ends night before 20:00 Bogota', () => {
+    const starts = buildPeriodSlotStarts({
+      period: 'night',
+      now: wednesdayAfternoon,
+      lookaheadDays: 2,
+      slotMinutes: 15,
+      periodWindows: {
+        morning: { startHour: 9, endHour: 12 },
+        afternoon: { startHour: 14, endHour: 17 },
+        night: { startHour: 18, endHour: 20 },
+      },
+    });
+    expect(starts.length).toBeGreaterThan(0);
+    // 2026-10-14 18:00 Bogota = 23:00Z; last start 19:45 Bogota = 00:45Z next day
+    expect(starts[0].toISOString()).toBe('2026-10-14T23:00:00.000Z');
+    expect(starts.map((start) => start.toISOString())).toContain('2026-10-15T00:45:00.000Z');
+    expect(starts.map((start) => start.toISOString())).not.toContain('2026-10-15T01:00:00.000Z');
+  });
 });

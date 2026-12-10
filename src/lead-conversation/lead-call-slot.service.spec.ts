@@ -151,6 +151,17 @@ describe('LeadCallSlotService', () => {
       expect(actualStarts).not.toContain(TOMORROW_9AM.toISOString());
       expect(actualStarts).toContain('2026-10-15T14:30:00.000Z');
     });
+
+    it('with pool_preferred still offers a slot when assignee is busy but another pool user is free', async () => {
+      const customerId = new Types.ObjectId();
+      mockLeadCustomer.findById.mockResolvedValue({ assignedTo: 'u1' });
+      busyRows = [{ userId: 'u1', scheduledAt: TOMORROW_9AM }];
+      const actualSlots = await service.findFreeSlots('morning', NOW, customerId, {
+        calendarMode: 'pool_preferred',
+      });
+      const actualStarts = actualSlots.map((slot) => slot.start.toISOString());
+      expect(actualStarts).toContain(TOMORROW_9AM.toISOString());
+    });
   });
 
   describe('bookSlot', () => {
@@ -192,6 +203,18 @@ describe('LeadCallSlotService', () => {
       const actual = await service.bookSlot({ ...inputBase, slotStart: TOMORROW_9AM });
       expect(actual).toEqual({ booked: false });
       expect(mockEventModel.create).not.toHaveBeenCalled();
+    });
+
+    it('with pool_preferred books another pool user when the assignee is busy', async () => {
+      mockLeadCustomer.findById.mockResolvedValue({ assignedTo: 'u1' });
+      busyRows = [{ userId: 'u1', scheduledAt: TOMORROW_9AM }];
+      const actual = await service.bookSlot({
+        ...inputBase,
+        slotStart: TOMORROW_9AM,
+        options: { calendarMode: 'pool_preferred' },
+      });
+      expect(actual).toMatchObject({ booked: true, userId: 'u2' });
+      expect(mockEventModel.create).toHaveBeenCalled();
     });
 
     it('resolves confirmation contact from assignedTo via physical lookup when outside advance pool', async () => {
