@@ -10,4 +10,5 @@ export enum LeadConversationStep {
   Scheduled = 'scheduled',
   Closed = 'closed',
   V2Conversation = 'v2_conversation',
+  VoiceConversation = 'voice_conversation',
 }

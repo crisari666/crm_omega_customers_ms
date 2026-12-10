@@ -7,6 +7,7 @@ import { LeadAssistantModule } from '../lead-assistant/lead-assistant.module';
 import { ParseHexObjectIdPipe } from '../core/pipes/parse-hex-object-id.pipe';
 import { CustomerMetadataModule } from '../customer-metadata/customer-metadata.module';
 import { CustomerModule } from '../customer/customer.module';
+import { LeadVoiceModule } from '../lead-voice/lead-voice.module';
 import { Customer, CustomerSchema } from '../customer/schemas/customer.schema';
 import {
   MetaLeadCampaign,
@@ -102,9 +103,10 @@ const STEP_HANDLERS = [
  */
 @Module({
   imports: [
-    CustomerModule,
+    forwardRef(() => CustomerModule),
     CustomerMetadataModule,
     LeadAssistantModule,
+    forwardRef(() => LeadVoiceModule),
     forwardRef(() => MetaLeadFormsModule),
     MongooseModule.forFeature([
       { name: LeadConversationSession.name, schema: LeadConversationSessionSchema },
@@ -194,6 +196,12 @@ const STEP_HANDLERS = [
     LeadAgentSideEffectsService,
     LeadAgentTurnProcessor,
     LeadAgentRecoveryProcessor,
+  ],
+  exports: [
+    LeadCallSlotService,
+    LeadConversationSessionService,
+    LeadConversationAdminService,
+    ProjectCatalogService,
   ],
 })
 export class LeadConversationModule {}

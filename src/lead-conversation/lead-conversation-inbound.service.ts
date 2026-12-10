@@ -87,6 +87,12 @@ export class LeadConversationInboundService {
     await this.reminderScheduler.executeCancel(String(session._id));
     await this.metaLeadFormQualificationScheduler.executeCancelByWaId(message.waId);
     const resolved = await this.flowResolver.executeResolve(session);
+    if (resolved.flowVersion === 'voice') {
+      this.logger.log(
+        `Lead session ${String(resolved.session._id)} voice flow inbound ${message.wamid} — transcript only`,
+      );
+      return;
+    }
     if (resolved.flowVersion === 'v2') {
       await this.agentInbound.executeHandle(resolved.session, message);
       return;

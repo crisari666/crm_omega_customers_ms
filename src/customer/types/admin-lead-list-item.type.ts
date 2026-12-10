@@ -9,7 +9,9 @@ export type AdminLeadSessionSummary = {
   readonly step?: string;
   /** 6 for the V1 scripted flow, 100 for the V2 agent flow. */
   readonly maxScore: number;
-  readonly flowVersion: 'v1' | 'v2';
+  readonly flowVersion: 'v1' | 'v2' | 'voice';
+  /** Present when `flowVersion === 'voice'`. */
+  readonly voiceCallStatus?: string;
   /** V2 only. */
   readonly temperature?: string;
 };

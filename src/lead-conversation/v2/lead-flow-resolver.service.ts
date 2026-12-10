@@ -30,6 +30,7 @@ export class LeadFlowResolverService {
   /** Returns the flow for the session; on a V1→V2 conversion `session` is the fresh converted snapshot. */
   async executeResolve(session: LeadSessionSnapshot): Promise<LeadFlowResolution> {
     if (session.flowVersion === 'v2') return { flowVersion: 'v2', session };
+    if (session.flowVersion === 'voice') return { flowVersion: 'voice', session };
     if (!this.isFreshSession(session)) return { flowVersion: 'v1', session };
     const settings = await this.settingsService.executeGetOrCreate();
     if (!settings.enabled) return { flowVersion: 'v1', session };

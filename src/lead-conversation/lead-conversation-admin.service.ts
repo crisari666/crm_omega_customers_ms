@@ -4,6 +4,9 @@ import { Model, QueryFilter, Types } from 'mongoose';
 import { Customer, CustomerDocument } from '../customer/schemas/customer.schema';
 import { LeadAssistantSettingsService } from '../lead-assistant/lead-assistant-settings.service';
 import { LeadRecoveryScheduler } from '../lead-assistant/lead-recovery.scheduler';
+import type { LeadVoiceCallStatus } from '../lead-voice/types/lead-voice-call-status.type';
+import { LeadVoiceOutboundScheduler } from '../lead-voice/lead-voice-outbound.scheduler';
+import { LeadVoiceSessionService } from '../lead-voice/lead-voice-session.service';
 import { CUSTOMER_SERVICE_WINDOW_MS, MAX_SCORE, MAX_SCORE_V2 } from './constants/lead-conversation.constants';
 import type { LeadConversationStatsQueryDto } from './dto/lead-conversation-stats-query.dto';
 import type { ListLeadConversationsQueryDto } from './dto/list-lead-conversations-query.dto';
@@ -22,14 +25,20 @@ import {
 import type { LeadConversationAdminListItem } from './types/lead-conversation-admin-list-item.type';
 import type { LeadConversationAdminListPage } from './types/lead-conversation-admin-list-page.type';
 import type { LeadConversationRestartResult } from './types/lead-conversation-restart-result.type';
+import type { LeadConversationStartVoiceResult } from './types/lead-conversation-start-voice-result.type';
 import type { LeadConversationStatsBucket } from './types/lead-conversation-stats-bucket.type';
 import type { LeadConversationStats } from './types/lead-conversation-stats.type';
+import type { LeadFlowVersion } from './types/lead-flow-version.type';
 import type { LeadTemperature } from './types/lead-temperature.type';
 import { buildLeadAgentSessionReset } from './utils/build-lead-agent-session-reset.util';
 import { buildLeadSessionReset } from './utils/build-lead-session-reset.util';
 import { escapeRegex } from './utils/escape-regex.util';
 import { formatLeadContactDisplay } from './utils/format-lead-contact-display.util';
 import { isSendableLeadPhone } from './utils/lead-identity-key.util';
+
+/** Only treat dial as busy for this window; stale `in_progress` must not block redial. */
+const VOICE_CALL_ACTIVE_TTL_MS = 3 * 60 * 1000;
+const VOICE_CALL_ACTIVE_STATUSES: ReadonlySet<string> = new Set(['dialing', 'in_progress']);
 
 const DEFAULT_PAGE_SIZE = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -66,6 +75,8 @@ export class LeadConversationAdminService {
     private readonly dispatcher: LeadMessageDispatcherService,
     private readonly recoveryScheduler: LeadRecoveryScheduler,
     private readonly settingsService: LeadAssistantSettingsService,
+    private readonly leadVoiceOutboundScheduler: LeadVoiceOutboundScheduler,
+    private readonly leadVoiceSessionService: LeadVoiceSessionService,
   ) {}
 
   async listSessions(query: ListLeadConversationsQueryDto): Promise<LeadConversationAdminListPage> {
@@ -159,6 +170,62 @@ export class LeadConversationAdminService {
     return { restarted: true, sent: true };
   }
 
+  /**
+   * Enqueues an immediate AI voice dial for a voice session (admin “Llamar ahora”).
+   * Blocks only a fresh dialing/in_progress window; stale status can be redialed.
+   */
+  async startVoiceCall(sessionId: string): Promise<LeadConversationStartVoiceResult> {
+    const session = await this.findSessionOrThrow(sessionId);
+    if (session.flowVersion !== 'voice') {
+      throw new BadRequestException('Session is not a voice lead conversation');
+    }
+    const voiceStatus = (session.voiceCallStatus ?? '').trim();
+    if (isVoiceCallActivelyBusy(voiceStatus, session.lastVoiceCallAt)) {
+      throw new BadRequestException(
+        `Cannot start voice call while status is ${voiceStatus || 'unknown'}`,
+      );
+    }
+    const customer = await this.customerModel
+      .findById(session.customerId)
+      .select({ phone: 1, name: 1, lastName: 1, metaLeadgenId: 1 })
+      .lean()
+      .exec();
+    if (customer == null) {
+      throw new NotFoundException('Customer not found for lead conversation');
+    }
+    const phoneDigits = resolveDialablePhoneDigits({
+      customerPhone: customer.phone,
+      sessionWaId: session.waId,
+    });
+    if (phoneDigits == null) {
+      throw new BadRequestException('Customer has no dialable phone for voice call');
+    }
+    const contactName =
+      [customer.name, customer.lastName].filter(Boolean).join(' ').trim() ||
+      session.profileName ||
+      phoneDigits;
+    await this.leadVoiceSessionService.executePatchVoiceStatus({
+      sessionId,
+      voiceCallStatus: 'scheduled',
+    });
+    const leadgenId =
+      (customer.metaLeadgenId ?? '').trim() ||
+      (session.formId ?? '').trim() ||
+      `admin-manual:${sessionId}`;
+    await this.leadVoiceOutboundScheduler.executeScheduleImmediate({
+      leadgenId,
+      customerId: String(session.customerId),
+      sessionId,
+      phone: phoneDigits,
+      contactName,
+      ...(session.formId ? { formId: session.formId } : {}),
+      ...(session.projectId ? { projectId: session.projectId } : {}),
+      ...(session.projectTitle ? { projectTitle: session.projectTitle } : {}),
+    });
+    this.logger.log(`Lead voice call queued immediately sessionId=${sessionId}`);
+    return { queued: true, sessionId };
+  }
+
   /** Clean V2 conversation that waits for the customer (no outbound; templates only work inside the 24h window). */
   private async restartAgentSession(session: LeadSessionSnapshot): Promise<LeadConversationRestartResult> {
     const sessionId = String(session._id);
@@ -226,7 +293,8 @@ function buildListFilter(query: ListLeadConversationsQueryDto): QueryFilter<Lead
   if (query.status) filter.status = query.status;
   if (query.step) filter.step = query.step;
   if (query.flow === 'v2') filter.flowVersion = 'v2';
-  if (query.flow === 'v1') filter.flowVersion = { $ne: 'v2' };
+  if (query.flow === 'voice') filter.flowVersion = 'voice';
+  if (query.flow === 'v1') filter.flowVersion = { $nin: ['v2', 'voice'] };
   if (query.search) {
     const raw = query.search.trim();
     const withoutAt = raw.replace(/^@+/u, '');
@@ -246,11 +314,48 @@ function buildListFilter(query: ListLeadConversationsQueryDto): QueryFilter<Lead
   return filter;
 }
 
+function resolveFlowVersion(raw: string | undefined): LeadFlowVersion {
+  if (raw === 'v2') return 'v2';
+  if (raw === 'voice') return 'voice';
+  return 'v1';
+}
+
+function isVoiceCallActivelyBusy(
+  voiceStatus: string,
+  lastVoiceCallAt: Date | undefined,
+): boolean {
+  if (!VOICE_CALL_ACTIVE_STATUSES.has(voiceStatus)) {
+    return false;
+  }
+  if (lastVoiceCallAt == null) {
+    return false;
+  }
+  const ageMs = Date.now() - new Date(lastVoiceCallAt).getTime();
+  return ageMs >= 0 && ageMs < VOICE_CALL_ACTIVE_TTL_MS;
+}
+
+function resolveDialablePhoneDigits(input: {
+  readonly customerPhone?: string;
+  readonly sessionWaId: string;
+}): string | null {
+  const fromCustomer = (input.customerPhone ?? '').replace(/\D/g, '');
+  if (fromCustomer.length >= 7) {
+    return fromCustomer;
+  }
+  const waId = input.sessionWaId.trim();
+  if (isSendableLeadPhone(waId)) {
+    return waId;
+  }
+  return null;
+}
+
 function toListItem(session: SessionWithTimestamps, contact?: CustomerContact): LeadConversationAdminListItem {
   const fullName = [contact?.name, contact?.lastName].filter(Boolean).join(' ').trim();
-  const isAgentFlow = session.flowVersion === 'v2';
+  const flowVersion = resolveFlowVersion(session.flowVersion);
+  const isAgentFlow = flowVersion === 'v2';
   const whatsappUsername =
     (session.whatsappUsername ?? '').trim() || (contact?.whatsappUsername ?? '').trim() || undefined;
+  const voiceCallStatus = (session.voiceCallStatus ?? '').trim() as LeadVoiceCallStatus;
   return {
     sessionId: String(session._id),
     customerId: String(session.customerId),
@@ -268,7 +373,8 @@ function toListItem(session: SessionWithTimestamps, contact?: CustomerContact): 
     score: session.score,
     maxScore: isAgentFlow ? MAX_SCORE_V2 : MAX_SCORE,
     priority: session.priority,
-    flowVersion: isAgentFlow ? 'v2' : 'v1',
+    flowVersion,
+    ...(flowVersion === 'voice' && voiceCallStatus.length > 0 ? { voiceCallStatus } : {}),
     ...(isAgentFlow && session.temperature ? { temperature: session.temperature as LeadTemperature } : {}),
     ...(isAgentFlow && session.leadProfile?.stage ? { stage: session.leadProfile.stage } : {}),
     lastInboundAt: toIso(session.lastInboundAt),

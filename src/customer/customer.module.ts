@@ -80,6 +80,8 @@ import { MetaConversionsApiService } from './meta-conversions/meta-conversions-a
 import { MetaLeadFormsModule } from '../meta-lead-forms/meta-lead-forms.module';
 import { MetaLeadFormsController } from '../meta-lead-forms/meta-lead-forms.controller';
 import { LeadAssistantModule } from '../lead-assistant/lead-assistant.module';
+import { LeadVoiceModule } from '../lead-voice/lead-voice.module';
+import { LeadConversationModule } from '../lead-conversation/lead-conversation.module';
 import { LeadAssistantSettingsController } from '../lead-assistant/lead-assistant-settings.controller';
 import { LeadFaqsController } from '../lead-assistant/lead-faqs.controller';
 import { LeadReadinessController } from '../lead-assistant/lead-readiness.controller';
@@ -97,6 +99,8 @@ import { CustomerLeadsAdminService } from './customer-leads-admin.service';
   imports: [
     forwardRef(() => WhatsappMarketingModule),
     forwardRef(() => MetaLeadFormsModule),
+    forwardRef(() => LeadVoiceModule),
+    forwardRef(() => LeadConversationModule),
     LeadAssistantModule,
     CustomerConversationsModule,
     ClientsModule.registerAsync([

@@ -8,6 +8,7 @@ import { LeadConversationQueryService } from './lead-conversation-query.service'
 import type { LeadConversationAdminListPage } from './types/lead-conversation-admin-list-page.type';
 import type { LeadConversationMessagesPage } from './types/lead-conversation-messages-page.type';
 import type { LeadConversationRestartResult } from './types/lead-conversation-restart-result.type';
+import type { LeadConversationStartVoiceResult } from './types/lead-conversation-start-voice-result.type';
 import type { LeadConversationStats } from './types/lead-conversation-stats.type';
 
 /**
@@ -49,5 +50,14 @@ export class LeadConversationAdminController {
   @HttpCode(HttpStatus.OK)
   restartSession(@Param('sessionId', ParseHexObjectIdPipe) sessionId: string): Promise<LeadConversationRestartResult> {
     return this.adminService.restartSession(sessionId);
+  }
+
+  /** Enqueues an immediate AI voice dial for a `flowVersion: voice` session. */
+  @Post(':sessionId/start-voice-call')
+  @HttpCode(HttpStatus.OK)
+  startVoiceCall(
+    @Param('sessionId', ParseHexObjectIdPipe) sessionId: string,
+  ): Promise<LeadConversationStartVoiceResult> {
+    return this.adminService.startVoiceCall(sessionId);
   }
 }

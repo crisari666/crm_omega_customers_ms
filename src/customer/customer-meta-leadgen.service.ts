@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { CustomerService } from './customer.service';
@@ -29,6 +29,8 @@ import { MetaLeadFormLookupService } from '../meta-lead-forms/meta-lead-form-loo
 import { LeadAgentSessionAdoptionService } from '../meta-lead-forms/lead-agent-session-adoption.service';
 import { MetaLeadFormQualificationScheduler } from '../meta-lead-forms/meta-lead-form-qualification.scheduler';
 import type { MetaLeadFormFlowStrategy } from '../meta-lead-forms/types/meta-lead-form-flow-strategy.type';
+import { LeadVoiceOutboundScheduler } from '../lead-voice/lead-voice-outbound.scheduler';
+import { LeadVoiceSessionService } from '../lead-voice/lead-voice-session.service';
 
 const META_LEADGEN_ACTOR_ID = 'meta-leadgen-ingest';
 
@@ -59,6 +61,10 @@ export class CustomerMetaLeadgenService {
     private readonly metaLeadAdCampaignLookup: MetaLeadAdCampaignLookupService,
     private readonly qualificationScheduler: MetaLeadFormQualificationScheduler,
     private readonly sessionAdoption: LeadAgentSessionAdoptionService,
+    @Inject(forwardRef(() => LeadVoiceSessionService))
+    private readonly leadVoiceSessionService: LeadVoiceSessionService,
+    @Inject(forwardRef(() => LeadVoiceOutboundScheduler))
+    private readonly leadVoiceOutboundScheduler: LeadVoiceOutboundScheduler,
   ) {}
 
   /**
@@ -199,6 +205,17 @@ export class CustomerMetaLeadgenService {
       });
       return;
     }
+    if (registryForm?.flowStrategy === 'lead_conversation_voice') {
+      await this.executeLeadConversationVoiceFormPath({
+        leadgenId,
+        customer,
+        phone: canonicalPhone,
+        contactName: envelope.contact.name,
+        mappedFields: envelope.mappedFields,
+        formId: registryForm.formId,
+      });
+      return;
+    }
     if (registryForm?.flowStrategy === 'immediate_assign') {
       await this.executeImmediateAssignFormPath({
         leadgenId,
@@ -259,6 +276,61 @@ export class CustomerMetaLeadgenService {
     });
     this.logger.log(
       `Registry ${input.flowStrategy}: saved customer ${String(input.customer._id)} leadgenId=${input.leadgenId}; delayed outbound scheduled`,
+    );
+  }
+
+  /**
+   * Registry `lead_conversation_voice`: upsert without WA welcome; adopt voice session + delayed dial.
+   */
+  private async executeLeadConversationVoiceFormPath(input: {
+    readonly leadgenId: string;
+    readonly customer: CustomerDocument;
+    readonly phone: string;
+    readonly contactName: string;
+    readonly mappedFields: Record<string, string>;
+    readonly formId: string;
+  }): Promise<void> {
+    await this.metaLeadCampaignModel.updateOne(
+      { leadgenId: input.leadgenId },
+      {
+        $set: {
+          customerId: input.customer._id as Types.ObjectId,
+          flowStrategy: 'lead_conversation_voice',
+          status: MetaLeadCampaignStatus.Processed,
+          lastError: undefined,
+        },
+      },
+    );
+    await this.executePersistMetaLeadAttribution(
+      input.customer,
+      input.leadgenId,
+      input.mappedFields,
+    );
+    const adopted = await this.leadVoiceSessionService.executeAdopt({
+      customerId: String(input.customer._id),
+      phone: input.phone,
+      contactName: input.contactName,
+      formId: input.formId,
+      leadgenId: input.leadgenId,
+    });
+    if (adopted == null) {
+      this.logger.warn(
+        `Registry lead_conversation_voice: voice session not adopted leadgenId=${input.leadgenId}`,
+      );
+      return;
+    }
+    await this.leadVoiceOutboundScheduler.executeSchedule({
+      leadgenId: input.leadgenId,
+      customerId: String(input.customer._id),
+      sessionId: adopted.sessionId,
+      phone: input.phone,
+      contactName: input.contactName,
+      formId: input.formId,
+      ...(adopted.projectId !== undefined ? { projectId: adopted.projectId } : {}),
+      ...(adopted.projectTitle !== undefined ? { projectTitle: adopted.projectTitle } : {}),
+    });
+    this.logger.log(
+      `Registry lead_conversation_voice: customer ${String(input.customer._id)} session=${adopted.sessionId} delayed dial scheduled`,
     );
   }
 

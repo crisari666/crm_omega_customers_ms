@@ -9,6 +9,7 @@ Admin registry (`meta_lead_forms`) maps Meta Lead Ads **formId** / **formName** 
 | `immediate_assign` | Upsert customer + ventor assign (no BBQ template). Strategy is stamped on `meta_lead_campaigns.flowStrategy`. Lead-conversation bot **must not** reassign `assignedTo` (admin reassign still allowed). **Default assign pool (physical only):** office users with `level=ventor`, `physical=true`, `enable=true`, and `autoCustomerAssignmentDisabled ≠ true` (`GET internal/ventors/physical-assignment-candidates`). **`assignAdvanceLeads` is ignored** for form assign — that flag is only for AI-qualified call slots. Staff with only “Asignar Leads Calificados” and auto-assign OFF do not receive Instant Form leads (by design). |
 | `lead_conversation` | Upsert customer **without** assign (unless form distribution is on); schedule delayed WhatsApp template on leads line. Bot may assign when a call is booked. |
 | `lead_conversation_v2` | Same ingest as `lead_conversation` (upsert **without** assign unless form distribution is on, delayed welcome on leads line, bot may assign on booking) but the conversation runs the V2 AI assistant (`lead-conversation-v2.md`). Creating/updating a form with this strategy returns 409 until the assistant `welcomeTemplate` is configured (`/dashboard/lead-assistant`). |
+| `lead_conversation_voice` | Upsert **without** WhatsApp welcome. Adopts `flowVersion: voice` session and schedules BullMQ `lead-voice-outbound` (same delay setting). AI dials the lead via `crm_voice_agent` + Twilio VoiceAgent pool; short script confirms interest and books advisor slot. See `lead-conversation-voice.md`. |
 
 ### Per-form lead distribution (opt-in)
 
@@ -45,7 +46,9 @@ Singleton `meta_lead_form_settings` (`key: default`):
 - `outboundDelayMinutes` (default **2**)
 - Admin: `GET/PATCH admin/customer/meta-lead-forms/settings`
 
-On lead_conversation ingest → BullMQ job `meta-lead-form-qualification` delayed by that value. Inbound on leads line cancels job by phone/waId. On fire: skip if session already has inbound; else send welcome **template** via `lead_conversation.send.v1` (`kind: template`).
+On `lead_conversation` / `lead_conversation_v2` ingest → BullMQ job `meta-lead-form-qualification` delayed by that value. Inbound on leads line cancels job by phone/waId. On fire: skip if session already has inbound; else send welcome **template** via `lead_conversation.send.v1` (`kind: template`).
+
+On `lead_conversation_voice` ingest → BullMQ job `lead-voice-outbound` uses the **same** delay; no WhatsApp template.
 
 ### V2 welcome and session adoption (`lead_conversation_v2`)
 

@@ -14,8 +14,14 @@ describe('CustomerMetaInboundReplyService', () => {
   };
 
   const createService = () => {
+    const configService = {
+      get: jest.fn((_key: string, fallback?: string) => fallback ?? 'meta-gateway-ingest'),
+    };
     const ventorAssignment = {
-      executeFindVentorById: jest.fn(),
+      executeFindPhysicalVentorById: jest.fn(),
+      executeAssignCustomerIfUnassigned: jest.fn(),
+      executeReassignCustomerByLoadBalance: jest.fn(),
+      getGatewayIngressAssignmentWindowHours: jest.fn().mockReturnValue(24),
     };
     const potentialCustomersOutbound = {
       executeEmitPotentialCustomersEvent: jest.fn().mockResolvedValue(undefined),
@@ -24,6 +30,7 @@ describe('CustomerMetaInboundReplyService', () => {
       executeUpsertFromMetaIngress: jest.fn().mockResolvedValue(undefined),
     };
     const service = new CustomerMetaInboundReplyService(
+      configService as never,
       ventorAssignment as never,
       potentialCustomersOutbound as never,
       conversationsService as never,
@@ -67,9 +74,14 @@ describe('CustomerMetaInboundReplyService', () => {
     expect(potentialCustomersOutbound.executeEmitPotentialCustomersEvent).not.toHaveBeenCalled();
   });
 
-  it('skips when assignedTo is empty', async () => {
-    const { service, potentialCustomersOutbound } = createService();
+  it('assigns as new when assignedTo is empty then emits ventor contact', async () => {
+    const { service, ventorAssignment, potentialCustomersOutbound } = createService();
     const customer = { ...baseCustomer, assignedTo: '' } as unknown as CustomerDocument;
+    ventorAssignment.executeAssignCustomerIfUnassigned.mockImplementation(async () => {
+      customer.assignedTo = ventor.id;
+      return customer;
+    });
+    ventorAssignment.executeFindPhysicalVentorById.mockResolvedValue(ventor);
     const sent = await service.executeTrySendAssignedVentorContactReply({
       customer,
       normalizedWaId: '573001234567',
@@ -77,8 +89,9 @@ describe('CustomerMetaInboundReplyService', () => {
       contactName: 'Test',
       msg: baseMsg,
     });
-    expect(sent).toBe(false);
-    expect(potentialCustomersOutbound.executeEmitPotentialCustomersEvent).not.toHaveBeenCalled();
+    expect(sent).toBe(true);
+    expect(ventorAssignment.executeAssignCustomerIfUnassigned).toHaveBeenCalled();
+    expect(potentialCustomersOutbound.executeEmitPotentialCustomersEvent).toHaveBeenCalled();
   });
 
   it('skips when inbound body is empty', async () => {
@@ -97,7 +110,7 @@ describe('CustomerMetaInboundReplyService', () => {
   it('emits greeting + ventor contacts card and persists outbound conversation when ventor is found', async () => {
     const { service, ventorAssignment, potentialCustomersOutbound, conversationsService } =
       createService();
-    ventorAssignment.executeFindVentorById.mockResolvedValue(ventor);
+    ventorAssignment.executeFindPhysicalVentorById.mockResolvedValue(ventor);
     const expectedBody = VENTOR_ASSIGNMENT_CONTACT_GREETING_TEMPLATE.replace(
       '[user_name]',
       'Ana López',
@@ -111,7 +124,8 @@ describe('CustomerMetaInboundReplyService', () => {
       msg: baseMsg,
     });
     expect(sent).toBe(true);
-    expect(ventorAssignment.executeFindVentorById).toHaveBeenCalledWith('ventor-1');
+    expect(ventorAssignment.executeFindPhysicalVentorById).toHaveBeenCalledWith('ventor-1');
+    expect(ventorAssignment.executeReassignCustomerByLoadBalance).not.toHaveBeenCalled();
     expect(potentialCustomersOutbound.executeEmitPotentialCustomersEvent).toHaveBeenCalledWith({
       type: 'potential_customers',
       payload: {
@@ -140,9 +154,35 @@ describe('CustomerMetaInboundReplyService', () => {
     );
   });
 
-  it('skips emit when ventor is not found', async () => {
+  it('reassigns as new when assignee is not in physical pool then emits ventor contact', async () => {
     const { service, ventorAssignment, potentialCustomersOutbound } = createService();
-    ventorAssignment.executeFindVentorById.mockResolvedValue(null);
+    const customer = {
+      ...baseCustomer,
+      assignedTo: 'stale-ventor',
+    } as unknown as CustomerDocument;
+    ventorAssignment.executeFindPhysicalVentorById
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(ventor);
+    ventorAssignment.executeReassignCustomerByLoadBalance.mockImplementation(async () => {
+      customer.assignedTo = ventor.id;
+      return customer;
+    });
+    const sent = await service.executeTrySendAssignedVentorContactReply({
+      customer,
+      normalizedWaId: '573001234567',
+      phoneNumberId: 'phone-1',
+      contactName: 'Test',
+      msg: baseMsg,
+    });
+    expect(sent).toBe(true);
+    expect(ventorAssignment.executeReassignCustomerByLoadBalance).toHaveBeenCalled();
+    expect(potentialCustomersOutbound.executeEmitPotentialCustomersEvent).toHaveBeenCalled();
+  });
+
+  it('skips emit when reassign cannot pick a ventor', async () => {
+    const { service, ventorAssignment, potentialCustomersOutbound } = createService();
+    ventorAssignment.executeFindPhysicalVentorById.mockResolvedValue(null);
+    ventorAssignment.executeReassignCustomerByLoadBalance.mockResolvedValue(null);
     const sent = await service.executeTrySendAssignedVentorContactReply({
       customer: baseCustomer,
       normalizedWaId: '573001234567',

@@ -105,12 +105,28 @@ export class LeadConversationSession {
   @Prop({ type: Number, default: 0 })
   version: number;
 
-  /** `v1` = scripted flow, `v2` = AI agent flow. */
+  /** `v1` = scripted flow, `v2` = AI agent flow, `voice` = outbound AI voice. */
   @Prop({ type: String, default: 'v1' })
   flowVersion: string;
 
   @Prop({ required: false })
   formId?: string;
+
+  /** Outbound AI voice dial lifecycle for `flowVersion: voice`. */
+  @Prop({ required: false })
+  voiceCallStatus?: string;
+
+  @Prop({ type: Date, required: false })
+  lastVoiceCallAt?: Date;
+
+  @Prop({ required: false })
+  voiceFromNumber?: string;
+
+  @Prop({ required: false })
+  voiceCallSid?: string;
+
+  @Prop({ required: false })
+  voiceFlowId?: string;
 
   @Prop({ type: MongooseSchema.Types.Mixed, default: {} })
   leadProfile: LeadProfile;

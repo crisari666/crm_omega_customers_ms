@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, QueryFilter, Types } from 'mongoose';
+import { LeadConversationAdminService } from '../lead-conversation/lead-conversation-admin.service';
 import {
   LeadConversationSession,
   LeadConversationSessionDocument,
@@ -12,6 +13,7 @@ import {
   VentorScheduleEventType,
 } from '../ventor-schedule/schemas/ventor-schedule-event.schema';
 import { MAX_SCORE, MAX_SCORE_V2 } from '../lead-conversation/constants/lead-conversation.constants';
+import { LeadVoiceSessionService } from '../lead-voice/lead-voice-session.service';
 import { CustomerService } from './customer.service';
 import type { ConvertAdminLeadDto } from './dto/convert-admin-lead.dto';
 import type { ListAdminLeadsQueryDto } from './dto/list-admin-leads.query.dto';
@@ -28,6 +30,7 @@ import type {
   AdminLeadListPage,
   AdminLeadScheduledCall,
 } from './types/admin-lead-list-item.type';
+import type { AdminLeadStartVoiceResult } from './types/admin-lead-start-voice-result.type';
 
 const DEFAULT_LIMIT = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -52,6 +55,7 @@ type SessionLean = {
   readonly priority?: number;
   readonly step?: string;
   readonly flowVersion?: string;
+  readonly voiceCallStatus?: string;
   readonly temperature?: string;
   readonly lastInboundAt?: Date;
 };
@@ -110,6 +114,9 @@ export class CustomerLeadsAdminService {
     @InjectModel(MetaLeadCampaign.name)
     private readonly metaLeadCampaignModel: Model<MetaLeadCampaignDocument>,
     private readonly customerService: CustomerService,
+    private readonly leadVoiceSessionService: LeadVoiceSessionService,
+    @Inject(forwardRef(() => LeadConversationAdminService))
+    private readonly leadConversationAdminService: LeadConversationAdminService,
   ) {}
 
   async listLeads(query: ListAdminLeadsQueryDto): Promise<AdminLeadListPage> {
@@ -141,6 +148,68 @@ export class CustomerLeadsAdminService {
       ),
     );
     return { items, total, page, limit };
+  }
+
+  /**
+   * Inbox “Llamar ahora”: ensure a voice session exists (adopt/upgrade), then enqueue dial.
+   */
+  async startVoiceCallForCustomer(customerId: string): Promise<AdminLeadStartVoiceResult> {
+    if (!Types.ObjectId.isValid(customerId)) {
+      throw new NotFoundException('Lead not found');
+    }
+    const customer = await this.customerModel
+      .findById(customerId)
+      .select({ phone: 1, name: 1, lastName: 1, metaLeadgenId: 1 })
+      .lean()
+      .exec();
+    if (customer == null) {
+      throw new NotFoundException('Lead not found');
+    }
+    const phoneDigits = (customer.phone ?? '').replace(/\D/g, '');
+    if (phoneDigits.length < 7) {
+      throw new BadRequestException('Customer has no dialable phone for voice call');
+    }
+    const contactName =
+      [customer.name, customer.lastName].filter(Boolean).join(' ').trim() || phoneDigits;
+    const existingVoice = await this.sessionModel
+      .findOne({ customerId: new Types.ObjectId(customerId), flowVersion: 'voice' })
+      .sort({ updatedAt: -1 })
+      .select({ _id: 1 })
+      .lean()
+      .exec();
+    let sessionId = existingVoice != null ? String(existingVoice._id) : '';
+    let createdSession = false;
+    if (sessionId.length === 0) {
+      const campaign = await this.metaLeadCampaignModel
+        .findOne({ customerId: new Types.ObjectId(customerId) })
+        .sort({ createdAt: -1 })
+        .select({ leadgenId: 1, formId: 1, graphFormId: 1 })
+        .lean()
+        .exec();
+      const leadgenId =
+        (customer.metaLeadgenId ?? '').trim() ||
+        (campaign?.leadgenId ?? '').trim() ||
+        `admin-manual:${customerId}`;
+      const formId =
+        (campaign?.formId ?? '').trim() || (campaign?.graphFormId ?? '').trim() || leadgenId;
+      const adopted = await this.leadVoiceSessionService.executeAdopt({
+        customerId,
+        phone: phoneDigits,
+        contactName,
+        formId,
+        leadgenId,
+      });
+      if (adopted == null) {
+        throw new BadRequestException('Voice session could not be created');
+      }
+      sessionId = adopted.sessionId;
+      createdSession = true;
+    }
+    await this.leadConversationAdminService.startVoiceCall(sessionId);
+    this.logger.log(
+      `Inbox voice call queued customerId=${customerId} sessionId=${sessionId} createdSession=${createdSession}`,
+    );
+    return { queued: true, sessionId, createdSession };
   }
 
   async convertLead(
@@ -355,6 +424,7 @@ export class CustomerLeadsAdminService {
         priority: 1,
         step: 1,
         flowVersion: 1,
+        voiceCallStatus: 1,
         temperature: 1,
         lastInboundAt: 1,
       })
@@ -448,7 +518,15 @@ export class CustomerLeadsAdminService {
               ...(session.priority !== undefined ? { priority: session.priority } : {}),
               ...(session.step ? { step: session.step } : {}),
               maxScore: session.flowVersion === 'v2' ? MAX_SCORE_V2 : MAX_SCORE,
-              flowVersion: session.flowVersion === 'v2' ? 'v2' : 'v1',
+              flowVersion:
+                session.flowVersion === 'v2'
+                  ? 'v2'
+                  : session.flowVersion === 'voice'
+                    ? 'voice'
+                    : 'v1',
+              ...(session.flowVersion === 'voice' && session.voiceCallStatus
+                ? { voiceCallStatus: session.voiceCallStatus }
+                : {}),
               ...(session.flowVersion === 'v2' && session.temperature ? { temperature: session.temperature } : {}),
             },
           }

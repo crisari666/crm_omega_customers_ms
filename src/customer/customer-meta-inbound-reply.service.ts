@@ -1,9 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Types } from 'mongoose';
 import { CustomerConversationsService } from '../customer-conversations/customer-conversations.service';
 import { CustomerDocument } from './schemas/customer.schema';
 import { CustomerPotentialCustomersOutboundService } from './customer-potential-customers-outbound.service';
 import { CustomerVentorAssignmentService } from './customer-ventor-assignment.service';
+import type { VentorAssignmentCandidate } from './types/ventor-assignment-candidate.type';
 import { MetaWebhookMessagesValue } from './types/meta-webhook-messages-value.type';
 import {
   buildVentorAssignmentContactSummary,
@@ -29,6 +31,7 @@ export class CustomerMetaInboundReplyService {
   private readonly logger: Logger = new Logger(CustomerMetaInboundReplyService.name);
 
   constructor(
+    private readonly configService: ConfigService,
     private readonly ventorAssignment: CustomerVentorAssignmentService,
     private readonly potentialCustomersOutbound: CustomerPotentialCustomersOutboundService,
     private readonly conversationsService: CustomerConversationsService,
@@ -57,24 +60,17 @@ export class CustomerMetaInboundReplyService {
       );
       return false;
     }
-    const assignedTo: string = (input.customer.assignedTo ?? '').trim();
-    if (assignedTo.length === 0) {
-      this.logger.warn(
-        `inbound reply skip: no assignedTo customerId=${String(input.customer._id)} waId=${input.normalizedWaId}`,
-      );
-      return false;
-    }
-    const ventor = await this.ventorAssignment.executeFindVentorById(assignedTo);
+    const ventor = await this.executeResolveVentorForInboundReply(input.customer);
     if (ventor == null) {
       this.logger.warn(
-        `inbound reply skip: ventor not found assignedTo=${assignedTo} customerId=${String(input.customer._id)}`,
+        `inbound reply skip: no ventor after resolve/assign customerId=${String(input.customer._id)}`,
       );
       return false;
     }
     const bundle = buildVentorAssignmentWhatsAppBundle(ventor);
     if (bundle == null) {
       this.logger.warn(
-        `inbound reply skip: ventor has no phone assignedTo=${assignedTo} customerId=${String(input.customer._id)}`,
+        `inbound reply skip: ventor has no phone assignedTo=${ventor.id} customerId=${String(input.customer._id)}`,
       );
       return false;
     }
@@ -103,6 +99,51 @@ export class CustomerMetaInboundReplyService {
       `inbound reply sent ventor contact customerId=${customerId} waId=${input.normalizedWaId} ventorId=${ventor.id}`,
     );
     return true;
+  }
+
+  /**
+   * Uses physical-pool assignee when valid; otherwise load-balances a new ventor
+   * the same way as a new customer assignment.
+   */
+  private async executeResolveVentorForInboundReply(
+    customer: CustomerDocument,
+  ): Promise<VentorAssignmentCandidate | null> {
+    const assignedTo: string = (customer.assignedTo ?? '').trim();
+    if (assignedTo.length > 0) {
+      const existing = await this.ventorAssignment.executeFindPhysicalVentorById(assignedTo);
+      if (existing != null) {
+        return existing;
+      }
+      this.logger.warn(
+        `inbound reply: assignee not in physical pool assignedTo=${assignedTo} customerId=${String(customer._id)}; assign as new`,
+      );
+    } else {
+      this.logger.warn(
+        `inbound reply: no assignedTo customerId=${String(customer._id)}; assign as new`,
+      );
+    }
+    const actorUserId =
+      this.configService.get<string>('customersMetaIngest.actorUserId', 'meta-gateway-ingest') ??
+      'meta-gateway-ingest';
+    const windowHours = this.ventorAssignment.getGatewayIngressAssignmentWindowHours();
+    if (assignedTo.length === 0) {
+      await this.ventorAssignment.executeAssignCustomerIfUnassigned({
+        customer,
+        windowHours,
+        actorUserId,
+      });
+    } else {
+      await this.ventorAssignment.executeReassignCustomerByLoadBalance({
+        customer,
+        windowHours,
+        actorUserId,
+      });
+    }
+    const nextAssignee: string = (customer.assignedTo ?? '').trim();
+    if (nextAssignee.length === 0) {
+      return null;
+    }
+    return this.ventorAssignment.executeFindPhysicalVentorById(nextAssignee);
   }
 
   private isReplyableMessageType(messageType: string): boolean {

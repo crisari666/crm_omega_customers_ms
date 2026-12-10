@@ -23,6 +23,12 @@ describe('CustomerLeadsAdminService', () => {
   const mockScheduleModel = { find: jest.fn() };
   const mockMetaLeadCampaignModel = { find: jest.fn() };
   const mockCustomerService = { assignCustomerAssignee: jest.fn() };
+  const mockLeadVoiceSessionService = {
+    executeAdoptOrCreateVoiceSession: jest.fn(),
+  };
+  const mockLeadConversationAdminService = {
+    executeStartVoiceCall: jest.fn(),
+  };
   let service: CustomerLeadsAdminService;
 
   beforeEach(() => {
@@ -38,6 +44,8 @@ describe('CustomerLeadsAdminService', () => {
       mockScheduleModel as never,
       mockMetaLeadCampaignModel as never,
       mockCustomerService as unknown as CustomerService,
+      mockLeadVoiceSessionService as never,
+      mockLeadConversationAdminService as never,
     );
   });
 

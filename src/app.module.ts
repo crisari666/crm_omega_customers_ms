@@ -16,6 +16,7 @@ import { VentorScheduleModule } from './ventor-schedule/ventor-schedule.module';
 import { WhatsappMarketingModule } from './whatsapp-marketing/whatsapp-marketing.module';
 import { WebinarModule } from './webinar/webinar.module';
 import { LeadConversationModule } from './lead-conversation/lead-conversation.module';
+import { LeadVoiceModule } from './lead-voice/lead-voice.module';
 import { MetaLeadFormsModule } from './meta-lead-forms/meta-lead-forms.module';
 import { LeadAssistantModule } from './lead-assistant/lead-assistant.module';
 
@@ -47,6 +48,7 @@ import { LeadAssistantModule } from './lead-assistant/lead-assistant.module';
     WhatsappMarketingModule,
     WebinarModule,
     LeadConversationModule,
+    LeadVoiceModule,
   ],
   controllers: [AppController],
   providers: [AppService, TokenJwtMiddleware],

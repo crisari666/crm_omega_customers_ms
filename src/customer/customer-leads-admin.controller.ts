@@ -7,6 +7,7 @@ import { CustomerLeadsAdminService } from './customer-leads-admin.service';
 import { ConvertAdminLeadDto } from './dto/convert-admin-lead.dto';
 import { ListAdminLeadsQueryDto } from './dto/list-admin-leads.query.dto';
 import type { AdminLeadListItem, AdminLeadListPage } from './types/admin-lead-list-item.type';
+import type { AdminLeadStartVoiceResult } from './types/admin-lead-start-voice-result.type';
 
 /**
  * Admin leads inbox (JWT via TokenJwtMiddleware on `/admin/customer`).
@@ -29,5 +30,13 @@ export class CustomerLeadsAdminController {
     @JwtUser() jwtUser: OfficeJwtPayload | undefined,
   ): Promise<AdminLeadListItem> {
     return this.leadsAdminService.convertLead(id, body, resolveOfficeUserId(jwtUser));
+  }
+
+  /** Adopt/upgrade voice session if needed, then enqueue immediate AI voice dial. */
+  @Post('leads/:id/start-voice-call')
+  startVoiceCall(
+    @Param('id', ParseHexObjectIdPipe) id: string,
+  ): Promise<AdminLeadStartVoiceResult> {
+    return this.leadsAdminService.startVoiceCallForCustomer(id);
   }
 }

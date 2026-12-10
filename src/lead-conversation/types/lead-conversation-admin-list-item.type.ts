@@ -1,3 +1,4 @@
+import type { LeadVoiceCallStatus } from '../../lead-voice/types/lead-voice-call-status.type';
 import type { LeadConversationStatus } from './lead-conversation-status.type';
 import type { LeadConversationStep } from './lead-conversation-step.enum';
 import type { LeadFlowVersion } from './lead-flow-version.type';
@@ -19,6 +20,8 @@ export type LeadConversationAdminListItem = {
   readonly maxScore: number;
   readonly priority: number;
   readonly flowVersion: LeadFlowVersion;
+  /** Present when `flowVersion === 'voice'`. */
+  readonly voiceCallStatus?: LeadVoiceCallStatus;
   /** V2 only. */
   readonly temperature?: LeadTemperature;
   /** V2 only. */
