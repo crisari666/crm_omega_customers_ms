@@ -128,6 +128,10 @@ export class LeadConversationSession {
   @Prop({ required: false })
   voiceFlowId?: string;
 
+  /** Last confirm slot offered on voice (`listAdvisorSlots`); book prefers this over LLM ISO. */
+  @Prop({ type: Date, required: false })
+  voicePendingBookAt?: Date;
+
   @Prop({ type: MongooseSchema.Types.Mixed, default: {} })
   leadProfile: LeadProfile;
 

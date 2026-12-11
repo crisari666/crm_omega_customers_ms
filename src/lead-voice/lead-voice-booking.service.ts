@@ -42,6 +42,7 @@ import {
 import { formatSpeakableCallSlot } from './utils/format-speakable-call-slot.util';
 import { isVoicePeriodOpenToday } from './utils/is-voice-period-open-today.util';
 import { parsePreferredClockMinutes } from './utils/parse-preferred-clock-minutes.util';
+import { resolveVoiceBookSlotStart } from './utils/resolve-voice-book-slot-start.util';
 import { selectClosestSlots } from './utils/select-closest-slots.util';
 
 export type LeadVoiceSlotDto = {
@@ -130,18 +131,40 @@ export class LeadVoiceBookingService {
     const preferredMinutes = parsePreferredClockMinutes(
       input.preferredTime ?? '',
     );
+    const isProbe = preferredMinutes == null;
     const session = await this.findVoiceSession(input.sessionId);
     const now = new Date();
-    const effectiveDayPreference =
-      dayPreference === 'today' && !isVoicePeriodOpenToday(period, now)
-        ? 'tomorrow'
-        : dayPreference;
     const periodSlots = await this.callSlots.findFreeSlots(
       period,
       now,
       session.customerId,
       { ...VOICE_CALL_SLOT_OPTIONS, maxOptions: VOICE_SLOT_SEARCH_LIMIT },
     );
+    const todayKey = this.toBogotaDateKey(now);
+    const todayStarts = periodSlots
+      .filter((slot) => this.toBogotaDateKey(slot.start) === todayKey)
+      .map((slot) => slot.start);
+    const todayHasSlots =
+      isVoicePeriodOpenToday(period, now) && todayStarts.length > 0;
+    if (isProbe && dayPreference === 'today') {
+      return {
+        success: true,
+        message: todayHasSlots
+          ? 'todayAvailable=true. Puedes preguntar hoy o mañana. NO leas ni ofrezcas horarios al lead; slots vacíos a propósito.'
+          : 'todayAvailable=false. NO ofrezcas hoy; usa dayPreference=tomorrow. No digas al lead que no hay cupos.',
+        slots: [],
+      };
+    }
+    if (isProbe) {
+      return {
+        success: true,
+        message:
+          'Sondeo interno. Pregunta la hora preferida del lead sin leer listas. slots vacíos a propósito.',
+        slots: [],
+      };
+    }
+    const effectiveDayPreference =
+      dayPreference === 'today' && !todayHasSlots ? 'tomorrow' : dayPreference;
     const targetDate =
       dayPreference === 'today' && effectiveDayPreference === 'tomorrow'
         ? tomorrowBogotaDateKey(now)
@@ -161,25 +184,16 @@ export class LeadVoiceBookingService {
       const selected = selectClosestSlots({
         starts: matchingStarts,
         preferredMinutes,
-        maxSlots: 2,
+        maxSlots: 1,
       });
-      const slots = selected.map((start) => this.toVoiceSlotDto(start));
-      const confirmAsk = formatAdvisorConfirmAsk(selected[0], now);
-      return {
-        success: true,
-        message: `Di exactamente: ${confirmAsk}`,
-        slots,
-      };
+      return this.buildConfirmSlotsResponse(session._id as Types.ObjectId, selected, now);
     }
     const fallbackStarts = selectClosestSlots({
       starts: periodSlots.map((slot) => slot.start),
       preferredMinutes,
-      maxSlots: 2,
+      maxSlots: 1,
     });
-    const fallbackSlots = fallbackStarts.map((start) =>
-      this.toVoiceSlotDto(start),
-    );
-    if (fallbackSlots.length === 0) {
+    if (fallbackStarts.length === 0) {
       return {
         success: true,
         message:
@@ -187,11 +201,34 @@ export class LeadVoiceBookingService {
         slots: [],
       };
     }
-    const fallbackConfirm = formatAdvisorConfirmAsk(fallbackStarts[0], now);
+    return this.buildConfirmSlotsResponse(
+      session._id as Types.ObjectId,
+      fallbackStarts,
+      now,
+    );
+  }
+
+  private async buildConfirmSlotsResponse(
+    sessionId: Types.ObjectId,
+    selected: readonly Date[],
+    now: Date,
+  ): Promise<{
+    readonly success: boolean;
+    readonly message: string;
+    readonly slots: readonly LeadVoiceSlotDto[];
+  }> {
+    const offered = selected[0];
+    await this.sessionModel
+      .updateOne(
+        { _id: sessionId },
+        { $set: { voicePendingBookAt: offered } },
+      )
+      .exec();
+    const iso = offered.toISOString();
     return {
       success: true,
-      message: `Di exactamente: ${fallbackConfirm}`,
-      slots: fallbackSlots,
+      message: `Di exactamente: ${formatAdvisorConfirmAsk(offered, now)} Nunca preguntes "¿A las X o a las Y?". Para bookAdvisorSlot copia exactamente slots[0].scheduledAt=${iso} (no inventes fecha ni año).`,
+      slots: selected.map((start) => this.toVoiceSlotDto(start)),
     };
   }
 
@@ -298,16 +335,24 @@ export class LeadVoiceBookingService {
       );
     }
     const session = await this.findVoiceSession(input.sessionId);
-    const slotStart = new Date(input.scheduledAt);
-    if (Number.isNaN(slotStart.getTime())) {
-      return { success: false, message: 'scheduledAt inválido' };
+    const resolved = resolveVoiceBookSlotStart({
+      scheduledAt: input.scheduledAt,
+      pendingBookAt: session.voicePendingBookAt,
+    });
+    if (resolved.ok === false) {
+      return { success: false, message: resolved.message };
+    }
+    if (resolved.llmMismatched) {
+      this.logger.warn(
+        `book using voicePendingBookAt=${resolved.slotStart.toISOString()} instead of LLM scheduledAt=${input.scheduledAt}`,
+      );
     }
     const result = await this.callSlots.bookSlot({
       sessionId: session._id as Types.ObjectId,
       customerId: session.customerId,
       waId: session.waId,
       profileName: session.profileName,
-      slotStart,
+      slotStart: resolved.slotStart,
       options: VOICE_CALL_SLOT_OPTIONS,
     });
     if (!result.booked) {
@@ -316,6 +361,12 @@ export class LeadVoiceBookingService {
     const advisorName = result.ventor
       ? formatAdvisorDisplayName(result.ventor)
       : undefined;
+    await this.sessionModel
+      .updateOne(
+        { _id: session._id },
+        { $unset: { voicePendingBookAt: '' } },
+      )
+      .exec();
     await this.voiceSessionService.executePatchVoiceStatus({
       sessionId: input.sessionId,
       voiceCallStatus: 'booked',
@@ -342,7 +393,7 @@ export class LeadVoiceBookingService {
       ...(advisorName != null && advisorName.length > 0
         ? { advisorName }
         : {}),
-      message: formatBookedAdvisorSpeakMessage(advisorName),
+      message: formatBookedAdvisorSpeakMessage(advisorName, new Date()),
     };
   }
 
