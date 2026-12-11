@@ -1,14 +1,19 @@
+import { formatCordialFarewell } from './format-cordial-farewell.util';
+
 /**
- * Spoken line after a successful voice booking. Copy for TTS via tool message.
+ * Spoken line after a successful voice booking. One utterance: advisor + farewell.
  */
 export function formatBookedAdvisorSpeakMessage(
   advisorName?: string,
+  now: Date = new Date(),
 ): string {
   const name = advisorName?.trim() ?? '';
-  if (name.length === 0) {
-    return 'Di exactamente: Listo, ya quedó agendada. Te llamará un asesor. ¡Que tengas un buen día!';
-  }
-  return `Di exactamente: Listo, ya quedó agendada. Te llamará el asesor ${name}. ¡Que tengas un buen día!`;
+  const farewell = formatCordialFarewell(now);
+  const spoken =
+    name.length === 0
+      ? `Listo, ya quedó agendada y te llamará un asesor, ${farewell.toLowerCase()}`
+      : `Listo, ya quedó agendada y te llamará el asesor ${name}, ${farewell.toLowerCase()}`;
+  return `Di TODO esto en UNA sola intervención (mismo turno, una sola frase, sin partir en varios mensajes): ${spoken}`;
 }
 
 export function formatAdvisorDisplayName(input: {
