@@ -1,10 +1,20 @@
-import { buildLeadVoicePrompt } from './build-lead-voice-prompt.util';
+import {
+  buildLeadVoicePrompt,
+  normalizeProjectTitle,
+} from './build-lead-voice-prompt.util';
 import { formatVoicePeriodWindowAsk } from './format-voice-period-window-ask.util';
 
-/** Instant that is `hour:minute` Bogotá (UTC-5). */
 function bogotaNow(hour: number, minute = 0): Date {
   return new Date(Date.UTC(2026, 11, 9, hour + 5, minute, 0));
 }
+
+describe('normalizeProjectTitle', () => {
+  it('strips all quotes from embedded titles', () => {
+    expect(normalizeProjectTitle('"Valle del Sol" Condominio Campestre')).toBe(
+      'Valle del Sol Condominio Campestre',
+    );
+  });
+});
 
 describe('buildLeadVoicePrompt', () => {
   const baseInput = {
@@ -13,35 +23,36 @@ describe('buildLeadVoicePrompt', () => {
     contactName: 'Test 01',
   };
 
-  it('includes confirm phrase and franja windows', () => {
+  it('asks schedule vs info before motivation and cleans project title', () => {
     const actual = buildLeadVoicePrompt({
       ...baseInput,
-      projectTitle: 'Valle del Sol',
-      now: bogotaNow(10, 0),
+      projectTitle: '"Valle del Sol" Condominio Campestre',
+      now: bogotaNow(16, 0),
     });
-    expect(actual).toContain('Verónica, asistente comercial');
-    expect(actual).toContain('interés en Valle del Sol');
+    expect(actual).toContain('interés en Valle del Sol Condominio Campestre');
+    expect(actual).not.toContain('Sol"');
+    expect(actual).toContain('Saludo según hora Bogotá ahora: "Buenas tardes"');
     expect(actual).toContain(
-      'Para confirmar tu respuesta, ¿quieres que te llame el asesor mañana a las 9 de la mañana?',
+      'NUNCA digas "buenas noches" antes de las 18:00 Bogotá',
     );
-    expect(actual).toContain('Te llamará el asesor');
-    expect(actual).toContain('No inventes un nombre');
+    const forkIdx = actual.indexOf(
+      '¿Agendamos una llamada de 15 minutos con un asesor, o te doy más información del proyecto?',
+    );
+    const motivationIdx = actual.indexOf('setBuyerMotivation');
+    expect(forkIdx).toBeGreaterThan(-1);
+    expect(motivationIdx).toBeGreaterThan(forkIdx);
+    expect(actual).toContain('Si elige AGENDAR: no preguntes aún construir/inversión ni pago');
+    expect(actual).toContain('Si elige MÁS INFORMACIÓN');
+    expect(actual).toContain('dayPreference=today SIN preferredTime');
+    expect(actual).toContain('NUNCA preguntes "¿A las X o a las Y?"');
+    expect(actual).toContain('UNA sola frase');
+    expect(actual).toContain('slots[0].scheduledAt');
+    expect(actual).toContain('no inventes fecha, hora ni año');
+    expect(actual).toContain(
+      'Listo, ya quedó agendada y te llamará el asesor Jenny Arias, que tengas buena tarde',
+    );
     expect(actual).toContain(formatVoicePeriodWindowAsk('morning'));
-    expect(actual).toContain('hoy o mañana');
-    expect(actual).toContain('Franjas aún abiertas hoy');
-    expect(actual).not.toContain('Horarios disponibles:');
-  });
-
-  it('at 18:00 Bogotá tells the agent not to offer hoy for morning or afternoon', () => {
-    const actual = buildLeadVoicePrompt({
-      ...baseInput,
-      now: bogotaNow(18, 0),
-    });
-    expect(actual).toContain('Hora aproximada Bogotá: 18:00');
-    expect(actual).toContain('en la noche');
-    expect(actual).toContain('Franjas ya cerradas hoy (en la mañana, en la tarde)');
-    expect(actual).toContain('NO ofrezcas hoy');
-    expect(actual).toContain('NO preguntes "hoy"');
+    expect(actual).toContain('Buenas noches');
   });
 
   it('asks for project interest when no project title is known', () => {

@@ -21,15 +21,11 @@ Voice-only Meta form strategy: after ingest, dial the lead with `crm_voice_agent
 
 Warm, one beat at a time. Lead-voice speak speed `1.0`. Think model override: OpenAI **`gpt-4o-mini`** `temperature: 0.5` (recruiting keeps `config_lotes.json` think-fast).
 
-1. Greet as **Verónica, asistente comercial**. If the lead greets or asks how you are, **answer first** (“Muy bien, gracias”), then continue with Meta interest / project name (no nested quote noise; never “¿sigues interesado?”).
-2. Build vs invest → `setBuyerMotivation` (short warm ack OK before next question).
-3. Financiado / de contado → `setPaymentMethod`. If financed: excelentes precios / no cobran intereses.
-4. Explain 15-minute sales-agent call.
-5. Franja: **en la mañana / en la tarde / en la noche** (never bare “mañana” for the period).
-6. Day: ask **hoy o mañana** only if that period is still open today (Bogotá hour `< endHour`). If already closed (e.g. 6pm + morning), do **not** offer hoy — schedule **mañana** (`dayPreference=tomorrow`). Server coerces today→tomorrow when the period is closed. “Mañana en la mañana” = `morning` + `tomorrow`.
-7. Announce that period’s fixed Bogotá window (`VOICE_CALL_PERIOD_WINDOWS`: morning 9–12, afternoon 14–17, night 18–20) and ask preferred hour, e.g. *“Entre la franja horaria de 9 a 12, ¿a qué hora te gustaría recibir la llamada?”*. Never mention cupos / “horarios disponibles” / slot menus / “a. m.” / “p. m.”.
-8. Silent `listAdvisorSlots` with period + day + `preferredTime`; speak exactly: *“Para confirmar tu respuesta, ¿quieres que te llame el asesor {hoy|mañana} a las {hora} …?”*; `bookAdvisorSlot` exact ISO on accept.
-9. On successful book, say the assigned advisor name from the tool message (*“Te llamará el asesor {nombre}”*) then brief goodbye; do not invent a name. `declineInterest` only on explicit rejection.
+1. Greet as **Verónica, asistente comercial**. Mirror *hola/buenas noches*; *“Muy bien, gracias”* only for *¿cómo estás?*. Then Meta interest / project name (quotes stripped for TTS; never “¿sigues interesado?”).
+2. **First decision:** agendar llamada de 15 min con asesor **o** más información del proyecto.
+3. **Agendar:** skip motive/payment; go straight to booking (franja → today probe → day → hour → confirm → book).
+4. **Más información:** short overview (no invent prices) → build/invest → payment (+ financed line) → **offer to schedule** → same booking path.
+5. Booking: franja → silent today probe (`todayAvailable` only; **empty slots**, never read times to the lead) → ask preferred hour → confirm **one** time (never “¿A las X o a las Y?”) → `bookAdvisorSlot` → full success line (advisor name + farewell; do not truncate). Confirm list persists `voicePendingBookAt`; book prefers that ISO over an invented LLM date.
 
 ## Voice slots (WhatsApp unchanged)
 
@@ -38,7 +34,7 @@ Warm, one beat at a time. Lead-voice speak speed `1.0`. Think model override: Op
 | Duration              | 30 min                              | **15 min**                                                                              |
 | Night window (Bogotá) | 18–21                               | **18–20** (last start 19:45)                                                            |
 | Calendar              | assignee-only when `assignedTo` set | **`pool_preferred`**: offer/book any free advance-leads user; prefer assignee when free |
-| Listing               | period then list in chat            | period → day → announce window → preferred hour → silent closest 1–2; no slot menus     |
+| Listing               | period then list in chat            | period → probe today → day if available → window hour → confirm; no slot menus          |
 
 Constants: `src/lead-voice/constants/lead-voice-slots.constants.ts` → `VOICE_CALL_SLOT_OPTIONS`.
 

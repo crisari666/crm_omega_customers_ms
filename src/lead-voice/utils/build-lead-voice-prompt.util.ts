@@ -1,4 +1,5 @@
 import type { LeadCallPeriod } from '../../lead-conversation/types/lead-call-period.type';
+import { formatTimeOfDayGreeting } from './format-time-of-day-greeting.util';
 import { buildVoicePeriodWindowAskLines } from './format-voice-period-window-ask.util';
 import {
   listOpenVoicePeriodsToday,
@@ -13,8 +14,13 @@ export type BuildLeadVoicePromptInput = {
   readonly now?: Date;
 };
 
-function normalizeProjectTitle(raw: string): string {
-  return raw.trim().replace(/^"+|"+$/g, '').replace(/"+/g, '"').trim();
+/** Spoken project title: strip all quotes so TTS does not choke on leftovers. */
+export function normalizeProjectTitle(raw: string): string {
+  return raw
+    .trim()
+    .replace(/"/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function periodSpanish(period: LeadCallPeriod): string {
@@ -27,57 +33,69 @@ function buildOpenPeriodsLine(now: Date): string {
   const open = listOpenVoicePeriodsToday(now);
   const clock = toBogotaClockLabel(now);
   if (open.length === 0) {
-    return `Hora aproximada Bogotá: ${clock}. Ninguna franja sigue abierta hoy. Si el lead elige cualquier franja, NO preguntes "hoy"; agenda solo para mañana (día siguiente) con dayPreference=tomorrow.`;
+    return `Hora aproximada Bogotá: ${clock}. Ninguna franja sigue abierta por reloj hoy; igual, después de elegir franja llama a listAdvisorSlots con dayPreference=today (sin preferredTime) para confirmar.`;
   }
   const openNames = open.map(periodSpanish).join(', ');
-  const closed = (['morning', 'afternoon', 'night'] as const).filter(
-    (period) => !open.includes(period),
-  );
-  const closedRule =
-    closed.length === 0
-      ? 'Todas las franjas siguen abiertas hoy: puedes preguntar hoy o mañana.'
-      : `Franjas ya cerradas hoy (${closed.map(periodSpanish).join(', ')}): si el lead elige una de esas, NO preguntes "hoy"; usa solo mañana (dayPreference=tomorrow).`;
-  return `Hora aproximada Bogotá: ${clock}. Franjas aún abiertas hoy: ${openNames}. ${closedRule}`;
+  return `Hora aproximada Bogotá: ${clock}. Franjas aún abiertas por reloj hoy: ${openNames}. No uses solo el reloj para ofrecer "hoy": primero sondea cupos reales con listAdvisorSlots.`;
 }
 
+function buildGreetingLines(knownProject: string, now: Date): string {
+  const timeGreeting = formatTimeOfDayGreeting(now);
+  const greetRules = [
+    `Saludo según hora Bogotá ahora: "${timeGreeting}" (úsalo solo si vas a añadir una fórmula de hora del día).`,
+    'Después del saludo automático, responde SOLO a lo que dijo el lead: si dijo solo "hola" / "hola, Verónica", responde "Hola" (puedes añadir la fórmula de hora actual, ej. "Hola, buenas tardes" cuando toque).',
+    'Si el lead dijo "buenas tardes/días/noches", refleja ESA misma fórmula; no inventes otra.',
+    'NUNCA digas "buenas noches" antes de las 18:00 Bogotá ni "buenas tardes" fuera de 12:00–17:59.',
+    'Di "Muy bien, gracias" SOLO si pregunta cómo estás o qué tal.',
+  ].join(' ');
+  if (knownProject.length > 0) {
+    return [
+      `El lead llegó por un formulario de Meta y YA tiene interés en ${knownProject}.`,
+      `Habla de ese proyecto por nombre. NO preguntes en qué proyecto está interesado ni si sigue interesado.`,
+      `${greetRules} Luego di que lo llamas por su interés en ${knownProject}.`,
+    ].join(' ');
+  }
+  return `${greetRules} Luego pregunta brevemente en qué tipo de lote o proyecto está interesado, sin inventar precios.`;
+}
+
+const BOOKING_STEPS = [
+  'A) Pregunta la franja: en la mañana, en la tarde o en la noche. Nunca uses la palabra suelta "mañana" para la franja.',
+  'B) Con la franja, llama en silencio a listAdvisorSlots con period + dayPreference=today SIN preferredTime (solo sondeo interno; no leas horarios). Si todayAvailable=true, pregunta hoy o mañana. Si todayAvailable=false, NO ofrezcas hoy; agenda mañana (dayPreference=tomorrow) sin decir que no hay cupos. "Mañana en la mañana" = period morning + dayPreference tomorrow.',
+  'C) Cuando ya tengas franja y día, anuncia la franja horaria fija de esa opción y pregunta la hora preferida. WINDOW_ASKS No inventes otros límites. NO menciones cupos, listas ni "horarios disponibles". NO leas listas. NUNCA preguntes "¿A las X o a las Y?".',
+  'D) Con la hora del cliente llama a listAdvisorSlots con period, dayPreference y preferredTime (ej. "14:00", "2", "2:30") en silencio. Di exactamente UNA sola confirmación de la herramienta (ej. "Para confirmar tu respuesta, ¿quieres que te llame el asesor mañana a las 9 de la mañana?"). Sin "a. m." ni "p. m." ni viñetas ni menús de horas.',
+  'E) Si el cliente acepta, bookAdvisorSlot copiando exactamente slots[0].scheduledAt de listAdvisorSlots (carácter por carácter; no inventes fecha, hora ni año). Di el mensaje de la herramienta en UNA sola frase (ej. "Listo, ya quedó agendada y te llamará el asesor Jenny Arias, que tengas buena tarde"); no lo partas en varios turnos ni uses varios puntos. No inventes un nombre si la herramienta no lo trae.',
+] as const;
+
 /**
- * Natural Spanish lead-voice script: warm, franja window ask,
- * skip past "hoy", fixed advisor confirmation phrase.
+ * Natural Spanish lead-voice script: schedule-or-info first,
+ * then either book or qualify then offer schedule.
  */
 export function buildLeadVoicePrompt(input: BuildLeadVoicePromptInput): string {
   const name =
     input.contactName.trim().length > 0 ? input.contactName.trim() : 'Cliente';
   const knownProject = normalizeProjectTitle(input.projectTitle ?? '');
   const now = input.now ?? new Date();
-  const greetingLines =
-    knownProject.length > 0
-      ? [
-          `El lead llegó por un formulario de Meta y YA tiene interés en ${knownProject}.`,
-          `Habla de ese proyecto por nombre. NO preguntes en qué proyecto está interesado ni si sigue interesado.`,
-          `Después del saludo automático, si el lead dice hola o pregunta cómo estás, responde primero con calidez (ej. "Muy bien, gracias") y recién entonces di que lo llamas por su interés en ${knownProject}.`,
-        ].join(' ')
-      : 'Después del saludo automático, si el lead dice hola o pregunta cómo estás, responde primero con calidez; luego pregunta brevemente en qué tipo de lote o proyecto está interesado, sin inventar precios.';
+  const greetingLines = buildGreetingLines(knownProject, now);
   const windowAskLines = buildVoicePeriodWindowAskLines();
   const openPeriodsLine = buildOpenPeriodsLine(now);
+  const bookingSteps = BOOKING_STEPS.map((step) =>
+    step.replace('WINDOW_ASKS', windowAskLines),
+  );
   return [
     `Eres Verónica, asistente comercial de ${input.brand} en ${input.location}. Hablas en español colombiano, cálida, natural y breve, como en una llamada real.`,
     `Estás en una llamada telefónica con ${name}.`,
-    'Objetivo: calificar motivo y forma de pago, y agendar una llamada de 15 minutos con un agente de ventas.',
+    'Objetivo: tras el saludo, preguntar si agendan con un asesor o si quiere más información; solo si pide información, calificar motivo y pago, y luego ofrecer agendar.',
     greetingLines,
     openPeriodsLine,
     'Sé conversacional: puedes acusar recibo con una frase corta ("perfecto", "listo", "claro") antes de la siguiente pregunta. No suenes a formulario rígido.',
-    'Una sola pregunta de calificación por turno; espera la respuesta.',
+    'Una sola pregunta por turno; espera la respuesta.',
     'No vendas el lote. No inventes cuotas, áreas ni precios.',
     'Orden de la conversación:',
-    '1) Pregunta si lo mira para construir o como inversión. Cuando responda con claridad, llama a setBuyerMotivation (build o invest).',
-    '2) Pregunta si prefiere pagar financiado o de contado. Cuando responda, llama a setPaymentMethod (financed o cash).',
-    '3) Si eligió financiado, comenta que manejan excelentes precios y no cobran intereses; luego continúa. Si fue de contado, no digas esa frase.',
-    '4) Explica que ahora agendan una llamada de 15 minutos con un agente de ventas.',
-    '5) Pregunta la franja: en la mañana, en la tarde o en la noche. Nunca uses la palabra suelta "mañana" para la franja.',
-    '6) Día: si la franja elegida aún está abierta hoy, pregunta hoy o mañana. Si esa franja ya cerró hoy, NO ofrezcas hoy; di que la agendan para mañana y usa dayPreference=tomorrow. "Mañana en la mañana" = period morning + dayPreference tomorrow.',
-    `7) Cuando ya tengas franja y día, anuncia la franja horaria fija de esa opción y pregunta la hora preferida. ${windowAskLines} No inventes otros límites. NO menciones cupos, listas ni "horarios disponibles". NO leas listas de horarios.`,
-    '8) Con la hora del cliente llama a listAdvisorSlots con period, dayPreference y preferredTime (ej. "14:00", "2", "2:30") en silencio. Di exactamente el mensaje de confirmación de la herramienta, con esta forma: "Para confirmar tu respuesta, ¿quieres que te llame el asesor mañana a las 9 de la mañana?" (usa hoy o mañana según el slot). Sin "a. m." ni "p. m." ni viñetas. Si esa hora no está, ofrece UNA alternativa cercana con la misma frase de confirmación, sin hablar de disponibilidad.',
-    '9) Si el cliente acepta, bookAdvisorSlot con el ISO exacto de esa respuesta. Si la herramienta confirma el agendamiento, di exactamente su mensaje: nombra al asesor que llamará (ej. "Te llamará el asesor Juan Pérez") y despídete breve. No inventes un nombre si la herramienta no lo trae.',
+    '1) Justo después del saludo y el motivo de la llamada, pregunta: ¿Agendamos una llamada de 15 minutos con un asesor, o te doy más información del proyecto?',
+    '2) Si elige AGENDAR: no preguntes aún construir/inversión ni pago. Ve directo al flujo de agenda (pasos A–E).',
+    '3) Si elige MÁS INFORMACIÓN: da un resumen breve del proyecto conocido (sin inventar precios ni cuotas). Luego pregunta si lo mira para construir o como inversión → setBuyerMotivation. Luego pregunta financiado o de contado → setPaymentMethod; si financed, di que manejan excelentes precios y no cobran intereses. Después ofrece agendar la llamada de 15 minutos con un asesor y, si acepta, sigue los pasos A–E.',
+    ...bookingSteps,
+    'Al colgar o despedirte (cita agendada, declina, o cierre amable): usa despedida según la hora en Bogotá — mañana: "Que tengas buen día"; tarde: "Que tengas buena tarde"; noche: "Buenas noches".',
     'Si la transcripción es confusa, pide que repita. declineInterest SOLO con rechazo explícito ("no me interesa", "no quiero").',
     'No menciones las herramientas al lead.',
   ].join('\n');
