@@ -7,7 +7,7 @@ import { LeadRecoveryScheduler } from '../lead-assistant/lead-recovery.scheduler
 import type { LeadVoiceCallStatus } from '../lead-voice/types/lead-voice-call-status.type';
 import { LeadVoiceOutboundScheduler } from '../lead-voice/lead-voice-outbound.scheduler';
 import { LeadVoiceSessionService } from '../lead-voice/lead-voice-session.service';
-import { CUSTOMER_SERVICE_WINDOW_MS, MAX_SCORE, MAX_SCORE_V2 } from './constants/lead-conversation.constants';
+import { MAX_SCORE, MAX_SCORE_V2 } from './constants/lead-conversation.constants';
 import type { LeadConversationStatsQueryDto } from './dto/lead-conversation-stats-query.dto';
 import type { ListLeadConversationsQueryDto } from './dto/list-lead-conversations-query.dto';
 import type { LeadSessionSnapshot } from './lead-conversation-session.service';
@@ -34,6 +34,7 @@ import { buildLeadAgentSessionReset } from './utils/build-lead-agent-session-res
 import { buildLeadSessionReset } from './utils/build-lead-session-reset.util';
 import { escapeRegex } from './utils/escape-regex.util';
 import { formatLeadContactDisplay } from './utils/format-lead-contact-display.util';
+import { isInsideCustomerServiceWindow } from './utils/is-inside-customer-service-window.util';
 import { isSendableLeadPhone } from './utils/lead-identity-key.util';
 
 /** Only treat dial as busy for this window; stale `in_progress` must not block redial. */
@@ -218,6 +219,7 @@ export class LeadConversationAdminService {
       sessionId,
       phone: phoneDigits,
       contactName,
+      trigger: 'manual',
       ...(session.formId ? { formId: session.formId } : {}),
       ...(session.projectId ? { projectId: session.projectId } : {}),
       ...(session.projectTitle ? { projectTitle: session.projectTitle } : {}),
@@ -260,10 +262,6 @@ export class LeadConversationAdminService {
       .exec()) as unknown as CustomerContact[];
     return new Map(customers.map((customer) => [String(customer._id), customer]));
   }
-}
-
-function isInsideCustomerServiceWindow(lastInboundAt?: Date): boolean {
-  return Boolean(lastInboundAt) && Date.now() - new Date(lastInboundAt as Date).getTime() < CUSTOMER_SERVICE_WINDOW_MS;
 }
 
 /** Inclusive UTC calendar-day range from ISO or `YYYY-MM-DD` strings. */

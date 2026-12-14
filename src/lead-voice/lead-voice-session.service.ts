@@ -18,7 +18,10 @@ import {
   MetaLeadCampaignDocument,
 } from '../customer/schemas/meta-lead-campaign.schema';
 import { buildLeadVoiceFlowId } from './constants/lead-voice.constants';
+import { LeadVoiceCallRecordService } from './lead-voice-call-record.service';
+import type { LeadVoiceFailureReason } from './types/lead-voice-failure-reason.type';
 import type { LeadVoiceCallStatus } from './types/lead-voice-call-status.type';
+import type { LeadVoiceCallTrigger } from './types/lead-voice-call-trigger.type';
 
 export type AdoptLeadVoiceSessionInput = {
   readonly customerId: string;
@@ -44,6 +47,7 @@ export class LeadVoiceSessionService {
     private readonly metaLeadCampaignModel: Model<MetaLeadCampaignDocument>,
     private readonly adCampaignLookup: MetaLeadAdCampaignLookupService,
     private readonly configService: ConfigService,
+    private readonly callRecordService: LeadVoiceCallRecordService,
   ) {}
 
   async executeAdopt(input: AdoptLeadVoiceSessionInput): Promise<{
@@ -135,6 +139,9 @@ export class LeadVoiceSessionService {
     readonly scheduledAt?: Date;
     readonly assignedVentorId?: string;
     readonly status?: 'active' | 'scheduled' | 'disqualified' | 'abandoned';
+    readonly trigger?: LeadVoiceCallTrigger;
+    readonly advisorName?: string;
+    readonly failureReason?: LeadVoiceFailureReason;
   }): Promise<void> {
     if (!Types.ObjectId.isValid(input.sessionId)) {
       return;
@@ -157,6 +164,17 @@ export class LeadVoiceSessionService {
         },
       )
       .exec();
+    await this.callRecordService.executeRecordTransition({
+      sessionId: input.sessionId,
+      status: input.voiceCallStatus,
+      ...(input.trigger != null ? { trigger: input.trigger } : {}),
+      ...(input.fromNumber != null ? { fromNumber: input.fromNumber } : {}),
+      ...(input.callSid != null ? { callSid: input.callSid } : {}),
+      ...(input.scheduledAt != null ? { scheduledAt: input.scheduledAt } : {}),
+      ...(input.assignedVentorId != null ? { assignedVentorId: input.assignedVentorId } : {}),
+      ...(input.advisorName != null ? { advisorName: input.advisorName } : {}),
+      ...(input.failureReason != null ? { failureReason: input.failureReason } : {}),
+    });
   }
 
   private async resolveProjectFromLeadgen(

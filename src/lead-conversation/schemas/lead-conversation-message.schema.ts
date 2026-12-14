@@ -51,6 +51,10 @@ export class LeadConversationMessage {
   @Prop({ required: false })
   templateName?: string;
 
+  /** `lead_voice_calls` attempt this voice transcript line belongs to. */
+  @Prop({ type: Types.ObjectId, required: false, index: true })
+  voiceCallId?: Types.ObjectId;
+
   @Prop({ type: Date, required: true })
   timestamp: Date;
 }

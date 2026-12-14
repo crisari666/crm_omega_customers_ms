@@ -11,6 +11,7 @@ import {
   LeadConversationSessionDocument,
 } from '../lead-conversation/schemas/lead-conversation-session.schema';
 import { parseLeadVoiceSessionId } from './constants/lead-voice.constants';
+import { LeadVoiceCallRecordService } from './lead-voice-call-record.service';
 import { LeadVoiceSessionService } from './lead-voice-session.service';
 import type { LeadVoiceEventPayload } from './types/lead-voice-event.type';
 
@@ -27,6 +28,7 @@ export class LeadVoiceEventsService {
     @InjectModel(LeadConversationMessage.name)
     private readonly messageModel: Model<LeadConversationMessageDocument>,
     private readonly voiceSessionService: LeadVoiceSessionService,
+    private readonly callRecordService: LeadVoiceCallRecordService,
     @Inject(forwardRef(() => CustomerCallLogsService))
     private readonly customerCallLogsService: CustomerCallLogsService,
   ) {}
@@ -120,6 +122,8 @@ export class LeadVoiceEventsService {
       return;
     }
     const now = new Date();
+    const voiceCallId = await this.callRecordService.findLatestCallId(input.sessionId);
+    const voiceCallRef = voiceCallId != null ? { voiceCallId } : {};
     if (segments.length > 0) {
       for (const segment of segments) {
         const role = (segment.role ?? '').toLowerCase();
@@ -136,6 +140,7 @@ export class LeadVoiceEventsService {
           body: content,
           delivered: true,
           timestamp: now,
+          ...voiceCallRef,
         });
       }
     } else {
@@ -147,7 +152,11 @@ export class LeadVoiceEventsService {
         body: transcript,
         delivered: true,
         timestamp: now,
+        ...voiceCallRef,
       });
+    }
+    if (voiceCallId != null) {
+      await this.callRecordService.executeMarkTranscript(voiceCallId);
     }
     const callSid =
       input.payload.callSid?.trim() ||
