@@ -1,6 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { Queue } from 'bullmq';
+import { LeadVoiceCallWindowService } from './lead-voice-call-window.service';
 import { MetaLeadFormsService } from '../meta-lead-forms/meta-lead-forms.service';
 import {
   LEAD_VOICE_OUTBOUND_JOB,
@@ -20,11 +21,19 @@ export class LeadVoiceOutboundScheduler {
     @InjectQueue(LEAD_VOICE_OUTBOUND_QUEUE)
     private readonly outboundQueue: Queue<LeadVoiceOutboundJobData>,
     private readonly metaLeadFormsService: MetaLeadFormsService,
+    private readonly callWindow: LeadVoiceCallWindowService,
   ) {}
 
   async executeSchedule(input: LeadVoiceOutboundJobData): Promise<void> {
     const delayMs = await this.metaLeadFormsService.executeGetOutboundDelayMs();
-    await this.executeEnqueue(input, delayMs);
+    await this.executeScheduleAt(input, new Date(Date.now() + delayMs));
+  }
+
+  /** Dial at `runAt`, pushed to the next calling-window opening when it falls outside 8am-8pm Bogota. */
+  async executeScheduleAt(input: LeadVoiceOutboundJobData, runAt: Date): Promise<Date> {
+    const allowedAt = await this.callWindow.executeResolveNextAllowed(runAt);
+    await this.executeEnqueue(input, Math.max(0, allowedAt.getTime() - Date.now()));
+    return allowedAt;
   }
 
   /** Admin / redial: enqueue dial with no delay (same job pipeline as Meta ingest). */

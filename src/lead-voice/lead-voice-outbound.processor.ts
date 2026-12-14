@@ -6,6 +6,7 @@ import {
   LEAD_VOICE_CAPACITY_RETRY_MS,
   LEAD_VOICE_OUTBOUND_QUEUE,
 } from './constants/lead-voice.constants';
+import { LeadVoiceCallWindowService } from './lead-voice-call-window.service';
 import { LeadVoiceOutboundService } from './lead-voice-outbound.service';
 import type { LeadVoiceOutboundJobData } from './types/lead-voice-outbound-job.type';
 
@@ -16,6 +17,7 @@ export class LeadVoiceOutboundProcessor extends WorkerHost {
   constructor(
     private readonly outboundService: LeadVoiceOutboundService,
     private readonly configService: ConfigService,
+    private readonly callWindow: LeadVoiceCallWindowService,
   ) {
     super();
   }
@@ -26,6 +28,7 @@ export class LeadVoiceOutboundProcessor extends WorkerHost {
    */
   async process(job: Job<LeadVoiceOutboundJobData>, token?: string): Promise<void> {
     this.logger.log(`Processing lead-voice outbound jobId=${job.id} sessionId=${job.data.sessionId}`);
+    await this.deferWhenOutsideCallWindow(job, token);
     const result = await this.outboundService.executeDelayedDial(job.data);
     if (result.outcome !== 'requeue') {
       return;
@@ -35,6 +38,21 @@ export class LeadVoiceOutboundProcessor extends WorkerHost {
     );
     await job.updateData({ ...job.data, capacityWaitStartedAt: result.capacityWaitStartedAt });
     await job.moveToDelayed(Date.now() + retryMs, token);
+    throw new DelayedError();
+  }
+
+  /** Automatic dials only run inside the calling window; manual "Llamar ahora" ignores it. */
+  private async deferWhenOutsideCallWindow(job: Job<LeadVoiceOutboundJobData>, token?: string): Promise<void> {
+    if (job.data.trigger === 'manual') {
+      return;
+    }
+    const now = new Date();
+    const allowedAt = await this.callWindow.executeResolveNextAllowed(now);
+    if (allowedAt.getTime() <= now.getTime()) {
+      return;
+    }
+    this.logger.log(`Lead voice dial deferred to ${allowedAt.toISOString()} (outside call window) sessionId=${job.data.sessionId}`);
+    await job.moveToDelayed(allowedAt.getTime(), token);
     throw new DelayedError();
   }
 }

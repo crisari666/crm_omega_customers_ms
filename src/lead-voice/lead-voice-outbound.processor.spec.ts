@@ -5,10 +5,12 @@ describe('LeadVoiceOutboundProcessor', () => {
   const inputData = { sessionId: 's1', customerId: 'c1', leadgenId: 'l1', phone: '57300', contactName: 'Ana' };
   let mockOutbound: { executeDelayedDial: jest.Mock };
   let mockJob: { id: string; data: typeof inputData; updateData: jest.Mock; moveToDelayed: jest.Mock };
+  let mockWindow: { executeResolveNextAllowed: jest.Mock };
   let processor: LeadVoiceOutboundProcessor;
 
   beforeEach(() => {
     mockOutbound = { executeDelayedDial: jest.fn() };
+    mockWindow = { executeResolveNextAllowed: jest.fn().mockImplementation(async (instant: Date) => instant) };
     mockJob = {
       id: 'j1',
       data: inputData,
@@ -18,6 +20,7 @@ describe('LeadVoiceOutboundProcessor', () => {
     processor = new LeadVoiceOutboundProcessor(
       mockOutbound as never,
       { get: jest.fn().mockReturnValue(undefined) } as never,
+      mockWindow as never,
     );
   });
 
@@ -35,5 +38,20 @@ describe('LeadVoiceOutboundProcessor', () => {
     const [timestamp, token] = mockJob.moveToDelayed.mock.calls[0];
     expect(token).toBe('tok');
     expect(timestamp).toBeGreaterThanOrEqual(before + 20_000);
+  });
+
+  it('defers an automatic dial outside the calling window without dialing', async () => {
+    const mockOpensAt = new Date(Date.now() + 3_600_000);
+    mockWindow.executeResolveNextAllowed.mockResolvedValue(mockOpensAt);
+    await expect(processor.process(mockJob as never, 'tok')).rejects.toBeInstanceOf(DelayedError);
+    expect(mockJob.moveToDelayed).toHaveBeenCalledWith(mockOpensAt.getTime(), 'tok');
+    expect(mockOutbound.executeDelayedDial).not.toHaveBeenCalled();
+  });
+
+  it('dials a manual job even outside the calling window', async () => {
+    mockJob.data = { ...inputData, trigger: 'manual' } as never;
+    mockOutbound.executeDelayedDial.mockResolvedValue({ outcome: 'done' });
+    await expect(processor.process(mockJob as never, 'tok')).resolves.toBeUndefined();
+    expect(mockWindow.executeResolveNextAllowed).not.toHaveBeenCalled();
   });
 });
