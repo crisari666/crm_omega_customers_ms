@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { LeadAssistantSettingsService } from '../lead-assistant/lead-assistant-settings.service';
 import { Customer, CustomerDocument } from '../customer/schemas/customer.schema';
 import { ProjectCatalogService } from '../lead-conversation/project-catalog.service';
 import {
@@ -33,6 +34,7 @@ export class LeadVoiceOutboundService {
     private readonly voiceSessionService: LeadVoiceSessionService,
     private readonly projectCatalog: ProjectCatalogService,
     private readonly configService: ConfigService,
+    private readonly assistantSettings: LeadAssistantSettingsService,
   ) {}
 
   async executeDelayedDial(job: LeadVoiceOutboundJobData): Promise<LeadVoiceDialOutcome> {
@@ -54,8 +56,7 @@ export class LeadVoiceOutboundService {
       this.logger.log(`Lead voice dial skip: already booked sessionId=${job.sessionId}`);
       return DONE;
     }
-    const brand =
-      this.configService.get<string>('leadConversation.brand')?.trim() || 'La Ceiba';
+    const brand = await this.resolveBrand();
     const location =
       this.configService.get<string>('leadConversation.location')?.trim() ||
       'Carmen de Apicalá';
@@ -145,6 +146,16 @@ export class LeadVoiceOutboundService {
     });
     this.logger.error(`Lead voice dial failed sessionId=${job.sessionId} error=${error ?? 'unknown'}`);
     return DONE;
+  }
+
+  /** Brand spoken by the agent: the CRM "Título de la marca" (assistant `businessName`), else config. */
+  private async resolveBrand(): Promise<string> {
+    const settings = await this.assistantSettings.executeGetOrCreate().catch(() => null);
+    return (
+      settings?.businessName?.trim() ||
+      this.configService.get<string>('leadConversation.brand')?.trim() ||
+      'La Ceiba'
+    );
   }
 
   private async executeResolveProjectForDial(input: {

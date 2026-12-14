@@ -1,4 +1,6 @@
+import { LEAD_VOICE_GREETING_MARKER } from '../constants/lead-voice.constants';
 import type { LeadCallPeriod } from '../../lead-conversation/types/lead-call-period.type';
+import { buildLeadVoiceGreeting } from './build-lead-voice-greeting.util';
 import { formatTimeOfDayGreeting } from './format-time-of-day-greeting.util';
 import { buildVoicePeriodWindowAskLines } from './format-voice-period-window-ask.util';
 import {
@@ -81,7 +83,9 @@ export function buildLeadVoicePrompt(input: BuildLeadVoicePromptInput): string {
   const bookingSteps = BOOKING_STEPS.map((step) =>
     step.replace('WINDOW_ASKS', windowAskLines),
   );
+  const spokenGreeting = buildLeadVoiceGreeting({ brand: input.brand, contactName: input.contactName });
   return [
+    `${LEAD_VOICE_GREETING_MARKER} ${spokenGreeting}`,
     `Eres Verónica, asistente comercial de ${input.brand} en ${input.location}. Hablas en español colombiano, cálida, natural y breve, como en una llamada real.`,
     `Estás en una llamada telefónica con ${name}.`,
     'Objetivo: tras el saludo, preguntar si agendan con un asesor o si quiere más información; solo si pide información, calificar motivo y pago, y luego ofrecer agendar.',

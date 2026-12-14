@@ -23,6 +23,13 @@ describe('buildLeadVoicePrompt', () => {
     contactName: 'Test 01',
   };
 
+  it('starts with the greeting marker carrying the brand title', () => {
+    const actual = buildLeadVoicePrompt({ ...baseInput, brand: 'GTower', now: bogotaNow(16, 0) });
+    expect(actual.split('\n')[0]).toBe(
+      'SALUDO_INICIAL: ¡Hola, Test 01! Habla Verónica, asistente comercial de GTower.',
+    );
+  });
+
   it('asks schedule vs info before motivation and cleans project title', () => {
     const actual = buildLeadVoicePrompt({
       ...baseInput,

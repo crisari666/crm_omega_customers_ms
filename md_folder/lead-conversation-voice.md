@@ -88,6 +88,10 @@ Twilio `voice_agent` numbers are leased in office_back (`isOccupied`, `occupiedB
 - **Stale reaper:** `LeadVoiceStaleCallsReaperService` (`@Cron` every 5 min) closes sessions in `dialing`/`in_progress` with `lastVoiceCallAt` older than `LEAD_VOICE_STALE_CALL_MS` (10 min) as `completed` through `executePatchVoiceStatus` (also closes the audit attempt).
 - **Audit:** `failureReason` on `lead_voice_calls` / `LeadVoiceCallItem`; shown as a warning in the call drawer.
 
+## Spoken brand / greeting
+
+The brand the agent says is the CRM **Título de la marca** (`/dashboard/branding`): crm_lots_agents pushes it (debounced) to `PATCH admin/customer/lead-assistant/settings {businessName}`; `LeadVoiceOutboundService.resolveBrand` reads it (fallback `LEAD_CONVERSATION_BRAND`). `buildLeadVoicePrompt` puts `SALUDO_INICIAL: <greeting>` as first line; crm_voice_agent (`extractLeadVoiceGreeting`) uses it as `agent.greeting` and strips it from the LLM prompt (old hardcoded "La Ceiba" only as fallback).
+
 ## Code
 
 - customers-ms: `src/lead-voice/`

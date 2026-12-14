@@ -41,6 +41,7 @@ describe('LeadVoiceOutboundService.executeDelayedDial', () => {
       mockVoiceSession as never,
       { findProjectById: jest.fn() } as never,
       { get: jest.fn().mockReturnValue(undefined) } as never,
+      { executeGetOrCreate: jest.fn().mockResolvedValue({ businessName: 'GTower' }) } as never,
     );
   });
 
