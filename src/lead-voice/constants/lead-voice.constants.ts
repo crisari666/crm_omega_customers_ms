@@ -39,3 +39,10 @@ export function parseLeadVoiceSessionId(flowId: string): string | null {
   const sessionId = trimmed.slice(LEAD_VOICE_FLOW_ID_PREFIX.length).trim();
   return sessionId.length > 0 ? sessionId : null;
 }
+
+export const LEAD_VOICE_RETRY_MAX_DELAYS = 10;
+export const LEAD_VOICE_RETRY_MAX_DELAY_MINUTES = 10_080;
+/** 2 calls now, 2 calls 3h later, 2 calls 3h after that (10 min between the calls of a round). */
+export const LEAD_VOICE_DEFAULT_RETRY_DELAYS_MINUTES: readonly number[] = [10, 180, 10, 180, 10];
+export const LEAD_VOICE_DEFAULT_WINDOW_START_HOUR = 8;
+export const LEAD_VOICE_DEFAULT_WINDOW_END_HOUR = 20;

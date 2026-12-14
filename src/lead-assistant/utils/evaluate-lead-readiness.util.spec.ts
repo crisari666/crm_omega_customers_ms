@@ -15,6 +15,7 @@ const buildSettings = (overrides: Partial<LeadAssistantSettingsView> = {}): Lead
   enabled: true,
   replyDebounceSeconds: 4,
   welcomeTemplate,
+  voiceRetryPolicy: { retryDelaysMinutes: [10], windowStartHour: 8, windowEndHour: 20 },
   ...overrides,
 });
 

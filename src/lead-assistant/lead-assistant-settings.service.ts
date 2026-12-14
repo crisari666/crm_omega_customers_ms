@@ -14,6 +14,7 @@ import {
 } from './schemas/lead-assistant-settings.schema';
 import type { LeadAssistantSettingsView } from './types/lead-assistant-settings-view.type';
 import { findUnboundTemplateVariables } from './utils/find-unbound-template-variables.util';
+import { resolveVoiceRetryPolicy } from './utils/resolve-voice-retry-policy.util';
 import { mapTemplateRef } from './utils/map-template-ref.util';
 
 type SettingsRow = LeadAssistantSettings & { readonly updatedAt?: Date };
@@ -102,6 +103,14 @@ export class LeadAssistantSettingsService {
       this.assertAllVariablesBound(dto.voiceBookingTemplate);
       setFields.voiceBookingTemplate = mapTemplateRef(dto.voiceBookingTemplate);
     }
+    if (dto.voiceRetryPolicy != null) {
+      this.assertValidRetryWindow(dto.voiceRetryPolicy);
+      setFields.voiceRetryPolicy = {
+        retryDelaysMinutes: [...dto.voiceRetryPolicy.retryDelaysMinutes],
+        windowStartHour: dto.voiceRetryPolicy.windowStartHour,
+        windowEndHour: dto.voiceRetryPolicy.windowEndHour,
+      };
+    }
     const unsetFields: Record<string, ''> = {
       ...(dto.welcomeTemplate === null ? { welcomeTemplate: '' as const } : {}),
       ...(dto.voiceBookingTemplate === null ? { voiceBookingTemplate: '' as const } : {}),
@@ -127,6 +136,11 @@ export class LeadAssistantSettingsService {
     );
   }
 
+  private assertValidRetryWindow(policy: { readonly windowStartHour: number; readonly windowEndHour: number }): void {
+    if (policy.windowStartHour < policy.windowEndHour) return;
+    throw new BadRequestException('La hora de inicio de llamadas debe ser menor que la hora de fin.');
+  }
+
   private resolveDefaultBusinessName(): string {
     return this.configService.get<string>('leadConversation.brand', '') ?? '';
   }
@@ -144,6 +158,7 @@ export class LeadAssistantSettingsService {
       ...(row.voiceBookingTemplate != null
         ? { voiceBookingTemplate: mapTemplateRef(row.voiceBookingTemplate) }
         : {}),
+      voiceRetryPolicy: resolveVoiceRetryPolicy(row.voiceRetryPolicy),
       updatedAt: row.updatedAt?.toISOString(),
     };
   }

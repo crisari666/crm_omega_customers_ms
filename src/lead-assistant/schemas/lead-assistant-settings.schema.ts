@@ -10,6 +10,7 @@ import {
   LEAD_REPLY_DEBOUNCE_MIN_SECONDS,
 } from '../constants/lead-assistant.constants';
 import { LEAD_PRICE_POLICIES, type LeadPricePolicy } from '../types/lead-price-policy.type';
+import { VoiceRetryPolicyEmbedded, VoiceRetryPolicyEmbeddedSchema } from './voice-retry-policy-embedded.schema';
 import { LeadTemplateRefEmbedded, LeadTemplateRefEmbeddedSchema } from './lead-template-ref-embedded.schema';
 
 export type LeadAssistantSettingsDocument = HydratedDocument<LeadAssistantSettings>;
@@ -52,6 +53,10 @@ export class LeadAssistantSettings {
   /** Default WhatsApp template sent after an AI voice booking when the lead has no open 24h window. */
   @Prop({ type: LeadTemplateRefEmbeddedSchema, required: false })
   voiceBookingTemplate?: LeadTemplateRefEmbedded;
+
+  /** Re-dial ladder and calling window for AI voice leads that do not answer. */
+  @Prop({ type: VoiceRetryPolicyEmbeddedSchema, required: false })
+  voiceRetryPolicy?: VoiceRetryPolicyEmbedded;
 }
 
 export const LeadAssistantSettingsSchema = SchemaFactory.createForClass(LeadAssistantSettings);

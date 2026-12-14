@@ -7,6 +7,7 @@ import {
 } from '../constants/lead-assistant.constants';
 import { LEAD_PRICE_POLICIES, type LeadPricePolicy } from '../types/lead-price-policy.type';
 import { LeadTemplateRefDto } from './lead-template-ref.dto';
+import { VoiceRetryPolicyDto } from './voice-retry-policy.dto';
 
 /** Partial update of the assistant settings; `welcomeTemplate: null` clears it. */
 export class UpdateLeadAssistantSettingsDto {
@@ -53,4 +54,9 @@ export class UpdateLeadAssistantSettingsDto {
   @ValidateNested()
   @Type(() => LeadTemplateRefDto)
   voiceBookingTemplate?: LeadTemplateRefDto | null;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => VoiceRetryPolicyDto)
+  voiceRetryPolicy?: VoiceRetryPolicyDto;
 }
