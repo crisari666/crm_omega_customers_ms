@@ -48,6 +48,10 @@ export class LeadAssistantSettings {
 
   @Prop({ type: LeadTemplateRefEmbeddedSchema, required: false })
   welcomeTemplate?: LeadTemplateRefEmbedded;
+
+  /** Default WhatsApp template sent after an AI voice booking when the lead has no open 24h window. */
+  @Prop({ type: LeadTemplateRefEmbeddedSchema, required: false })
+  voiceBookingTemplate?: LeadTemplateRefEmbedded;
 }
 
 export const LeadAssistantSettingsSchema = SchemaFactory.createForClass(LeadAssistantSettings);

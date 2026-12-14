@@ -103,10 +103,36 @@ describe('LeadVoiceBookingNotifierService', () => {
     );
   });
 
-  it('skips when the window is closed and the form has no template', async () => {
+  it('skips when the window is closed and neither the form nor the settings have a template', async () => {
     formModel.findOne.mockReturnValue(leanResult({}));
     await service.executeNotifyBooked({ sessionId, scheduledAt, ventor: inputVentor });
     expect(dispatcher.executeDispatch).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the assistant-wide template when the form has none', async () => {
+    const mockDefaultTemplate = { ...mockVoiceTemplate, name: 'voice_default' };
+    formModel.findOne.mockReturnValue(leanResult({}));
+    settingsService.executeGetOrCreate.mockResolvedValue({
+      assistantName: 'Verónica',
+      businessName: 'La Ceiba',
+      voiceBookingTemplate: mockDefaultTemplate,
+    });
+    await service.executeNotifyBooked({ sessionId, scheduledAt, ventor: inputVentor });
+    expect(templateRenderer.executeRender).toHaveBeenCalledWith(mockDefaultTemplate, expect.anything());
+    expect(dispatcher.executeDispatch).toHaveBeenCalled();
+  });
+
+  it('works for a lead without a form using the assistant-wide template', async () => {
+    const mockDefaultTemplate = { ...mockVoiceTemplate, name: 'voice_default' };
+    sessionDoc.formId = undefined;
+    settingsService.executeGetOrCreate.mockResolvedValue({
+      assistantName: 'Verónica',
+      businessName: 'La Ceiba',
+      voiceBookingTemplate: mockDefaultTemplate,
+    });
+    await service.executeNotifyBooked({ sessionId, scheduledAt, ventor: inputVentor });
+    expect(formModel.findOne).not.toHaveBeenCalled();
+    expect(templateRenderer.executeRender).toHaveBeenCalledWith(mockDefaultTemplate, expect.anything());
   });
 
   it('skips when the session phone is not sendable', async () => {

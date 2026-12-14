@@ -27,7 +27,7 @@ export type NotifyVoiceBookedInput = {
 
 /**
  * Sends the WhatsApp booking confirmation after a voice booking: the free-form text + advisor card
- * inside Meta's 24h window, otherwise the voice booking template configured on the lead form.
+ * inside Meta's 24h window, otherwise the voice booking template (the lead form's override, else the assistant-wide default).
  */
 @Injectable()
 export class LeadVoiceBookingNotifierService {
@@ -76,14 +76,14 @@ export class LeadVoiceBookingNotifierService {
     session: { readonly formId?: string; readonly firstName: string },
     input: NotifyVoiceBookedInput,
   ): Promise<OutboundMessagePlan[]> {
-    const template = await this.findVoiceBookingTemplate(session.formId);
+    const settings = await this.settingsService.executeGetOrCreate();
+    const template = (await this.findFormVoiceBookingTemplate(session.formId)) ?? settings.voiceBookingTemplate ?? null;
     if (template == null) {
       this.logger.log(
         `Voice booking confirmation skipped (window closed, no template) session=${input.sessionId}`,
       );
       return [];
     }
-    const settings = await this.settingsService.executeGetOrCreate();
     const { templateComponents, renderedBody } = this.templateRenderer.executeRender(template, {
       firstName: session.firstName,
       assistantName: settings.assistantName,
@@ -104,7 +104,8 @@ export class LeadVoiceBookingNotifierService {
     ];
   }
 
-  private async findVoiceBookingTemplate(formId?: string): Promise<LeadTemplateRef | null> {
+  /** Optional per-form override of the global voice booking template. */
+  private async findFormVoiceBookingTemplate(formId?: string): Promise<LeadTemplateRef | null> {
     if (formId == null || formId.length === 0) return null;
     const form = await this.formModel.findOne({ formId }).select({ voiceBookingTemplate: 1 }).lean().exec();
     return form?.voiceBookingTemplate ?? null;

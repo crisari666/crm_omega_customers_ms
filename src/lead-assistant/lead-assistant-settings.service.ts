@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, type UpdateQuery } from 'mongoose';
@@ -13,6 +13,7 @@ import {
   LeadAssistantSettingsDocument,
 } from './schemas/lead-assistant-settings.schema';
 import type { LeadAssistantSettingsView } from './types/lead-assistant-settings-view.type';
+import { findUnboundTemplateVariables } from './utils/find-unbound-template-variables.util';
 import { mapTemplateRef } from './utils/map-template-ref.util';
 
 type SettingsRow = LeadAssistantSettings & { readonly updatedAt?: Date };
@@ -64,7 +65,7 @@ export class LeadAssistantSettingsService {
     return this.mapView(row);
   }
 
-  /** Applies a partial update; `welcomeTemplate: null` clears the welcome template. */
+  /** Applies a partial update; `welcomeTemplate` / `voiceBookingTemplate` set to `null` clear them. */
   async executeUpdate(dto: UpdateLeadAssistantSettingsDto): Promise<LeadAssistantSettingsView> {
     const update = this.buildUpdate(dto);
     if (update == null) {
@@ -97,17 +98,33 @@ export class LeadAssistantSettingsService {
     if (dto.welcomeTemplate != null) {
       setFields.welcomeTemplate = mapTemplateRef(dto.welcomeTemplate);
     }
-    const shouldClearTemplate = dto.welcomeTemplate === null;
-    if (Object.keys(setFields).length === 0 && !shouldClearTemplate) {
+    if (dto.voiceBookingTemplate != null) {
+      this.assertAllVariablesBound(dto.voiceBookingTemplate);
+      setFields.voiceBookingTemplate = mapTemplateRef(dto.voiceBookingTemplate);
+    }
+    const unsetFields: Record<string, ''> = {
+      ...(dto.welcomeTemplate === null ? { welcomeTemplate: '' as const } : {}),
+      ...(dto.voiceBookingTemplate === null ? { voiceBookingTemplate: '' as const } : {}),
+    };
+    const hasUnset = Object.keys(unsetFields).length > 0;
+    if (Object.keys(setFields).length === 0 && !hasUnset) {
       return null;
     }
     return {
       ...(Object.keys(setFields).length > 0 ? { $set: setFields } : {}),
-      ...(shouldClearTemplate ? { $unset: { welcomeTemplate: '' } } : {}),
+      ...(hasUnset ? { $unset: unsetFields } : {}),
       ...(setFields.businessName == null
         ? { $setOnInsert: { businessName: this.resolveDefaultBusinessName() } }
         : {}),
     };
+  }
+
+  private assertAllVariablesBound(template: Parameters<typeof findUnboundTemplateVariables>[0]): void {
+    const unbound = findUnboundTemplateVariables(template);
+    if (unbound.length === 0) return;
+    throw new BadRequestException(
+      `La plantilla "${template.name}" tiene variables sin asignar: ${unbound.join(', ')}.`,
+    );
   }
 
   private resolveDefaultBusinessName(): string {
@@ -124,6 +141,9 @@ export class LeadAssistantSettingsService {
       enabled: row.enabled,
       replyDebounceSeconds: row.replyDebounceSeconds,
       ...(row.welcomeTemplate != null ? { welcomeTemplate: mapTemplateRef(row.welcomeTemplate) } : {}),
+      ...(row.voiceBookingTemplate != null
+        ? { voiceBookingTemplate: mapTemplateRef(row.voiceBookingTemplate) }
+        : {}),
       updatedAt: row.updatedAt?.toISOString(),
     };
   }

@@ -13,7 +13,7 @@ Admin registry (`meta_lead_forms`) maps Meta Lead Ads **formId** / **formName** 
 
 ### Voice booking template (voice forms only)
 
-`voiceBookingTemplate?: LeadTemplateRef` on `meta_lead_forms` (create/update DTO field; `null` on update clears it; ignored for other strategies; 400 when a body variable has no binding). Sent after a voice booking when the lead has no open 24h WhatsApp window. Inside the window the free-form confirmation + advisor card is sent instead. Edited in the form drawer (`/dashboard/meta-lead-forms`). See `lead-conversation-voice.md`.
+`voiceBookingTemplate?: LeadTemplateRef` on `meta_lead_forms` (create/update DTO field; `null` on update clears it; ignored for other strategies; 400 when a body variable has no binding). Sent after a voice booking when the lead has no open 24h WhatsApp window. Inside the window the free-form confirmation + advisor card is sent instead. Optional per-form override (API only; the UI never sends it). The default lives in `lead_assistant_settings.voiceBookingTemplate`, edited in `/dashboard/lead-voice-calls` (button + dialog), so it works with no voice form defined. See `lead-conversation-voice.md`.
 
 ### Per-form lead distribution (opt-in)
 

@@ -47,4 +47,10 @@ export class UpdateLeadAssistantSettingsDto {
   @ValidateNested()
   @Type(() => LeadTemplateRefDto)
   welcomeTemplate?: LeadTemplateRefDto | null;
+
+  /** Default voice booking confirmation template; `null` clears it. */
+  @ValidateIf((_object, value: unknown) => value !== undefined && value !== null)
+  @ValidateNested()
+  @Type(() => LeadTemplateRefDto)
+  voiceBookingTemplate?: LeadTemplateRefDto | null;
 }

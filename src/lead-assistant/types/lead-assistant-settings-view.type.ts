@@ -12,5 +12,6 @@ export type LeadAssistantSettingsView = {
   readonly enabled: boolean;
   readonly replyDebounceSeconds: number;
   readonly welcomeTemplate?: LeadTemplateRef;
+  readonly voiceBookingTemplate?: LeadTemplateRef;
   readonly updatedAt?: string;
 };
