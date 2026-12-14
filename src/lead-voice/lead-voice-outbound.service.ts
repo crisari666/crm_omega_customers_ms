@@ -8,11 +8,14 @@ import {
   LeadConversationSession,
   LeadConversationSessionDocument,
 } from '../lead-conversation/schemas/lead-conversation-session.schema';
-import { buildLeadVoiceFlowId } from './constants/lead-voice.constants';
+import { LEAD_VOICE_MAX_QUEUE_WAIT_MS, buildLeadVoiceFlowId } from './constants/lead-voice.constants';
 import { LeadVoiceOfficeClientService } from './lead-voice-office-client.service';
 import { LeadVoiceSessionService } from './lead-voice-session.service';
+import type { LeadVoiceDialOutcome } from './types/lead-voice-dial-outcome.type';
 import type { LeadVoiceOutboundJobData } from './types/lead-voice-outbound-job.type';
 import { buildLeadVoicePrompt } from './utils/build-lead-voice-prompt.util';
+
+const DONE: LeadVoiceDialOutcome = { outcome: 'done' };
 
 /**
  * Fires the delayed AI voice dial via office_back Twilio pool.
@@ -32,24 +35,24 @@ export class LeadVoiceOutboundService {
     private readonly configService: ConfigService,
   ) {}
 
-  async executeDelayedDial(job: LeadVoiceOutboundJobData): Promise<void> {
+  async executeDelayedDial(job: LeadVoiceOutboundJobData): Promise<LeadVoiceDialOutcome> {
     const phone = job.phone.replace(/\D/g, '');
     if (phone.length === 0) {
       this.logger.warn(`Lead voice dial skip: empty phone sessionId=${job.sessionId}`);
-      return;
+      return DONE;
     }
     if (!Types.ObjectId.isValid(job.sessionId)) {
       this.logger.warn(`Lead voice dial skip: invalid sessionId=${job.sessionId}`);
-      return;
+      return DONE;
     }
     const session = await this.sessionModel.findById(job.sessionId).lean().exec();
     if (session == null || session.flowVersion !== 'voice') {
       this.logger.warn(`Lead voice dial skip: session missing/not voice sessionId=${job.sessionId}`);
-      return;
+      return DONE;
     }
     if (session.status === 'scheduled' || session.voiceCallStatus === 'booked') {
       this.logger.log(`Lead voice dial skip: already booked sessionId=${job.sessionId}`);
-      return;
+      return DONE;
     }
     const brand =
       this.configService.get<string>('leadConversation.brand')?.trim() || 'La Ceiba';
@@ -87,10 +90,6 @@ export class LeadVoiceOutboundService {
       ...(resolved.projectTitle.length > 0 ? { projectTitle: resolved.projectTitle } : {}),
     });
     const flowId = buildLeadVoiceFlowId(job.sessionId);
-    await this.voiceSessionService.executePatchVoiceStatus({
-      sessionId: job.sessionId,
-      voiceCallStatus: 'dialing',
-    });
     const result = await this.officeClient.executeStartOutboundCall({
       flowId,
       customerId: job.customerId,
@@ -99,15 +98,13 @@ export class LeadVoiceOutboundService {
       voiceAgentPrompt: prompt,
     });
     if (!result.success) {
-      await this.voiceSessionService.executePatchVoiceStatus({
-        sessionId: job.sessionId,
-        voiceCallStatus: 'failed',
-      });
-      this.logger.error(
-        `Lead voice dial failed sessionId=${job.sessionId} error=${result.error ?? 'unknown'}`,
-      );
-      return;
+      return this.handleDialRejected({ job, reason: result.reason, error: result.error });
     }
+    await this.voiceSessionService.executePatchVoiceStatus({
+      sessionId: job.sessionId,
+      voiceCallStatus: 'dialing',
+      trigger: job.trigger ?? 'auto',
+    });
     await this.voiceSessionService.executePatchVoiceStatus({
       sessionId: job.sessionId,
       voiceCallStatus: 'in_progress',
@@ -116,6 +113,38 @@ export class LeadVoiceOutboundService {
     this.logger.log(
       `Lead voice dial dispatched sessionId=${job.sessionId} from=${result.fromNumber ?? 'n/a'} project=${resolved.projectTitle || '(none)'}`,
     );
+    return DONE;
+  }
+
+  /**
+   * Office back refused the dial. With no free number the lead keeps waiting (`requeue`) until the
+   * max queue wait; anything else, or an expired wait, opens the attempt and closes it as failed.
+   */
+  private async handleDialRejected(input: {
+    readonly job: LeadVoiceOutboundJobData;
+    readonly reason?: 'no_capacity';
+    readonly error?: string;
+  }): Promise<LeadVoiceDialOutcome> {
+    const { job, reason, error } = input;
+    const now = Date.now();
+    const waitStartedAt = job.capacityWaitStartedAt ?? now;
+    const maxWaitMs = this.configService.get<number>('LEAD_VOICE_MAX_QUEUE_WAIT_MS') ?? LEAD_VOICE_MAX_QUEUE_WAIT_MS;
+    if (reason === 'no_capacity' && now - waitStartedAt < Number(maxWaitMs)) {
+      this.logger.warn(`Lead voice dial queued (no free number) sessionId=${job.sessionId}`);
+      return { outcome: 'requeue', capacityWaitStartedAt: waitStartedAt };
+    }
+    await this.voiceSessionService.executePatchVoiceStatus({
+      sessionId: job.sessionId,
+      voiceCallStatus: 'dialing',
+      trigger: job.trigger ?? 'auto',
+    });
+    await this.voiceSessionService.executePatchVoiceStatus({
+      sessionId: job.sessionId,
+      voiceCallStatus: 'failed',
+      failureReason: reason === 'no_capacity' ? 'no_capacity' : 'dial_error',
+    });
+    this.logger.error(`Lead voice dial failed sessionId=${job.sessionId} error=${error ?? 'unknown'}`);
+    return DONE;
   }
 
   private async executeResolveProjectForDial(input: {

@@ -13,6 +13,8 @@ export type StartLeadVoiceOutboundResult = {
   readonly success: boolean;
   readonly fromNumber?: string;
   readonly error?: string;
+  /** `no_capacity` = every Twilio voice_agent number is leased (HTTP 503); retry later. */
+  readonly reason?: 'no_capacity';
 };
 
 /**
@@ -51,7 +53,11 @@ export class LeadVoiceOfficeClientService {
     });
     if (response.status === 503) {
       const body = (await response.json().catch(() => ({}))) as { message?: string };
-      return { success: false, error: body.message ?? 'No free Twilio voice number' };
+      return {
+        success: false,
+        error: body.message ?? 'No free Twilio voice number',
+        reason: 'no_capacity',
+      };
     }
     if (!response.ok) {
       const text = await response.text().catch(() => '');

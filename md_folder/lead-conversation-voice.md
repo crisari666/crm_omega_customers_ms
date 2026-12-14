@@ -27,6 +27,15 @@ Warm, one beat at a time. Lead-voice speak speed `1.0`. Think model override: Op
 4. **Más información:** short overview (no invent prices) → build/invest → payment (+ financed line) → **offer to schedule** → same booking path.
 5. Booking: franja → silent today probe (`todayAvailable` only; **empty slots**, never read times to the lead) → ask preferred hour → confirm **one** time (never “¿A las X o a las Y?”) → `bookAdvisorSlot` → full success line (advisor name + farewell; do not truncate). Confirm list persists `voicePendingBookAt`; book prefers that ISO over an invented LLM date.
 
+## WhatsApp confirmation after booking
+
+`LeadVoiceBookingService.executeBook` fires `LeadVoiceBookingNotifierService.executeNotifyBooked` (best effort, never fails the booking). Needs a sendable `waId` (digit phone).
+
+- **Conversation open** (`session.lastInboundAt` < 24h, `CUSTOMER_SERVICE_WINDOW_MS`): same free-form confirmation as the WhatsApp flow (`composeConfirmation`: text with advisor name + optional contacts vCard).
+- **Window closed / never wrote**: the form's `voiceBookingTemplate` (approved Meta template) rendered by `LeadTemplateRendererService`. No template on the form → skipped (logged). Templates cannot carry the vCard; the advisor number goes inline.
+- Sent via `LeadMessageDispatcherService` (`lead_conversation.send.v1`), logged in the session transcript.
+- Template config: per form (`meta_lead_forms.voiceBookingTemplate`), edited in the form drawer of `/dashboard/meta-lead-forms` (voice strategy only; variables must all be bound). Extra binding sources: `schedule_date` (`viernes 11 de diciembre`), `schedule_time` (`9:00 a. m.`), `advisor_name`, `advisor_whatsapp` (digits of `phone`, else `phoneJob`). Suggested variable names: `customer_name`, `date_schedule`, `time_schedule`, `user_name`, `company_name` (`business_name` source), `agent_whatsapp_number`.
+
 ## Voice slots (WhatsApp unchanged)
 
 |                       | WhatsApp default                    | Voice                                                                                   |
@@ -52,6 +61,32 @@ Constants: `src/lead-voice/constants/lead-voice-slots.constants.ts` → `VOICE_C
 - `POST customers-rest/admin/customer/lead-conversations/sessions/:sessionId/start-voice-call` — existing voice session only; blocked when `voiceCallStatus` is `dialing` / `in_progress` / `booked`.
 
 UI: **Llamar ahora** on `/dashboard/leads` (row + detail strip). Confirm warns that an existing WhatsApp IA session on that number may switch to voice.
+
+## Call audit ("Llamadas leads AI")
+
+Session fields (`voiceCallStatus`, …) are overwritten each dial, so every attempt is also stored in `lead_voice_calls` (schema `LeadVoiceCall`).
+
+- **Write path:** `LeadVoiceSessionService.executePatchVoiceStatus` → `LeadVoiceCallRecordService.executeRecordTransition` (never throws). `dialing` opens attempt n+1 (`trigger` = job `trigger`, `manual` for admin dials, else `auto`); `scheduled` is ignored; other statuses append to `events[]` of the latest attempt, terminal statuses set `endedAt`/`durationSeconds`. `completed` never replaces `booked`/`declined`/`voicemail`/`failed` (`resolveNextLeadVoiceCallStatus`).
+- **Transcript link:** `persistTranscript` stamps `voiceCallId` on `voice_transcript` messages and sets `hasTranscript`.
+- **Indexes:** `{startedAt:-1}`, `{sessionId:1,startedAt:-1}`, `{status:1,startedAt:-1}`.
+- **Backfill (legacy, 1 synthetic attempt per voice session):** `mongosh "$MONGODB_URI" --file scripts/backfill-lead-voice-calls.mongosh.js` (idempotent).
+- **API** (`admin/customer/lead-voice-calls/calls`, JWT, `from`/`to` = ISO instants, inclusive):
+  - `GET ?from&to&status&trigger&projectId&search&page&limit` → flat `{items,total,page,limit}` (newest first).
+  - `GET …&groupBy=lead` → one row per lead `{sessionId, attemptCount, latestStatus, isBooked, totalDurationSeconds, attempts[]}`; `status` keeps leads with ≥1 matching call (attempts shown unfiltered).
+  - `GET summary?from&to…` → `{totalCalls, uniqueLeads, avgDurationSeconds, byStatus[]}` (ignores `status`).
+  - `GET :callId` → `{call, attempts[]}`; `GET :callId/transcript` → `{items[{id,direction,body,timestamp}]}`.
+- **UI:** crm_lots_agents `/dashboard/lead-voice-calls` (`src/features/lead-voice-calls/`, reducer `leadVoiceCalls`, menu "Llamadas leads AI").
+- Code: `lead-voice-call-record.service.ts`, `lead-voice-calls-admin.{controller,service}.ts`, `schemas/lead-voice-call.schema.ts`, `dto/lead-voice-calls-query.dto.ts`, `utils/build-lead-voice-calls-match.util.ts`.
+
+## Number pool, dial queue and stale reaper
+
+Twilio `voice_agent` numbers are leased in office_back (`isOccupied`, `occupiedByFlowId`, 5-min stale reclaim).
+
+- **Dial queue:** office_back 503 → `LeadVoiceOfficeClientService` returns `reason:'no_capacity'`. `LeadVoiceOutboundService.executeDelayedDial` returns `{outcome:'done'|'requeue'}`; on `requeue` the processor does `job.updateData({capacityWaitStartedAt})` + `job.moveToDelayed(now+20s, token)` + `throw new DelayedError()` (same jobId, so cancel/reschedule still work). Session stays `scheduled` ("En cola") and no audit attempt is opened while queued. After `LEAD_VOICE_MAX_QUEUE_WAIT_MS` (20 min) → attempt opened (`dialing`) and closed `failed` with `failureReason:'no_capacity'`; other office errors → `failed` + `dial_error`. The `dialing` patch now happens only after office accepted the call.
+- **Env overrides:** `LEAD_VOICE_CAPACITY_RETRY_MS`, `LEAD_VOICE_MAX_QUEUE_WAIT_MS` (defaults in `constants/lead-voice.constants.ts`).
+- **Self-healing leases:** crm_voice_agent emits `call.voice_agent_started` on boot (`voice-agent-boot-notifier.service.ts`); office_back `MsEventsService` calls `TwilioNumbersService.releaseAllVoiceAgentLeases()`. Admin escape hatch: `PATCH twilio-numbers/release-lease {PNID}` (button "In use" chip in crm_lots_agents Twilio numbers list).
+- **Stale reaper:** `LeadVoiceStaleCallsReaperService` (`@Cron` every 5 min) closes sessions in `dialing`/`in_progress` with `lastVoiceCallAt` older than `LEAD_VOICE_STALE_CALL_MS` (10 min) as `completed` through `executePatchVoiceStatus` (also closes the audit attempt).
+- **Audit:** `failureReason` on `lead_voice_calls` / `LeadVoiceCallItem`; shown as a warning in the call drawer.
 
 ## Code
 
