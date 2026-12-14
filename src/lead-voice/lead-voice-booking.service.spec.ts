@@ -23,6 +23,7 @@ describe('LeadVoiceBookingService pending book slot', () => {
     bookSlot: jest.Mock;
   };
   let voiceSessionService: { executePatchVoiceStatus: jest.Mock };
+  let bookingNotifier: { executeNotifyBooked: jest.Mock };
   let service: LeadVoiceBookingService;
 
   beforeEach(() => {
@@ -50,11 +51,13 @@ describe('LeadVoiceBookingService pending book slot', () => {
     voiceSessionService = {
       executePatchVoiceStatus: jest.fn().mockResolvedValue(undefined),
     };
+    bookingNotifier = { executeNotifyBooked: jest.fn().mockResolvedValue(undefined) };
     service = new LeadVoiceBookingService(
       sessionModel as never,
       messageModel as never,
       callSlots as never,
       voiceSessionService as never,
+      bookingNotifier as never,
     );
   });
 
@@ -103,5 +106,38 @@ describe('LeadVoiceBookingService pending book slot', () => {
       { _id: sessionDoc._id },
       { $unset: { voicePendingBookAt: '' } },
     );
+  });
+
+  it('notifies the customer on WhatsApp after a successful booking', async () => {
+    sessionDoc.voicePendingBookAt = pendingStart;
+    const mockVentor = { name: 'Jenny', lastName: 'Arias' };
+    callSlots.bookSlot.mockResolvedValue({
+      booked: true,
+      scheduledAt: pendingStart,
+      userId: 'ventor-1',
+      ventor: mockVentor,
+    });
+    await service.executeBook({
+      sessionId,
+      flowId: `lead-voice:${sessionId}`,
+      scheduledAt: pendingStart.toISOString(),
+    });
+    expect(bookingNotifier.executeNotifyBooked).toHaveBeenCalledWith({
+      sessionId,
+      scheduledAt: pendingStart,
+      ventor: mockVentor,
+    });
+  });
+
+  it('does not notify when the slot is no longer available', async () => {
+    sessionDoc.voicePendingBookAt = pendingStart;
+    callSlots.bookSlot.mockResolvedValue({ booked: false });
+    const actual = await service.executeBook({
+      sessionId,
+      flowId: `lead-voice:${sessionId}`,
+      scheduledAt: pendingStart.toISOString(),
+    });
+    expect(actual.success).toBe(false);
+    expect(bookingNotifier.executeNotifyBooked).not.toHaveBeenCalled();
   });
 });

@@ -76,6 +76,39 @@ describe('LeadTemplateRendererService', () => {
     expect(actual.templateComponents.map((component) => component.type)).toEqual(['header', 'body']);
   });
 
+  it('resolves schedule and advisor sources for the voice booking template', () => {
+    const inputTemplate: LeadTemplateRef = {
+      name: 'voice_booked',
+      language: 'es',
+      bodyText: '{{date_schedule}}, {{time_schedule}} con {{user_name}} ({{agent_whatsapp_number}})',
+      bindings: [
+        { variable: 'date_schedule', component: 'body', format: 'named', source: 'schedule_date' },
+        { variable: 'time_schedule', component: 'body', format: 'named', source: 'schedule_time' },
+        { variable: 'user_name', component: 'body', format: 'named', source: 'advisor_name' },
+        { variable: 'agent_whatsapp_number', component: 'body', format: 'named', source: 'advisor_whatsapp' },
+      ],
+    };
+    const actual = service.executeRender(inputTemplate, {
+      ...baseContext,
+      scheduleDate: 'viernes 11 de diciembre',
+      scheduleTime: '9:00 a. m.',
+      advisorName: 'Jenny Arias',
+      advisorWhatsapp: '573108834323',
+    });
+    expect(actual.renderedBody).toBe('viernes 11 de diciembre, 9:00 a. m. con Jenny Arias (573108834323)');
+  });
+
+  it('falls back to a dash when the advisor has no whatsapp number', () => {
+    const inputTemplate: LeadTemplateRef = {
+      name: 'voice_booked',
+      language: 'es',
+      bodyText: '{{n}}',
+      bindings: [{ variable: 'n', component: 'body', format: 'named', source: 'advisor_whatsapp' }],
+    };
+    const actual = service.executeRender(inputTemplate, baseContext);
+    expect(actual.renderedBody).toBe('-');
+  });
+
   it('returns no components when there are no bindings', () => {
     const actual = service.executeRender(
       { name: 'plain', language: 'es', bodyText: 'Hola', bindings: [] },

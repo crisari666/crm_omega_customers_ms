@@ -201,6 +201,8 @@ const STEP_HANDLERS = [
     LeadCallSlotService,
     LeadConversationSessionService,
     LeadConversationAdminService,
+    LeadMessageComposerService,
+    LeadMessageDispatcherService,
     ProjectCatalogService,
   ],
 })

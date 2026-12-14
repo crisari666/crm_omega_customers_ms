@@ -55,5 +55,9 @@ export const LEAD_TEMPLATE_BINDING_SOURCES: readonly LeadTemplateBindingSource[]
   'assistant_name',
   'business_name',
   'project_title',
+  'schedule_date',
+  'schedule_time',
+  'advisor_name',
+  'advisor_whatsapp',
   'static',
 ];

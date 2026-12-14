@@ -72,6 +72,14 @@ export class LeadTemplateRendererService {
         return context.businessName;
       case 'project_title':
         return (context.projectTitle ?? '').trim() || context.businessName;
+      case 'schedule_date':
+        return context.scheduleDate ?? '';
+      case 'schedule_time':
+        return context.scheduleTime ?? '';
+      case 'advisor_name':
+        return context.advisorName ?? '';
+      case 'advisor_whatsapp':
+        return context.advisorWhatsapp ?? '';
       case 'static':
         return binding.staticValue ?? '';
     }

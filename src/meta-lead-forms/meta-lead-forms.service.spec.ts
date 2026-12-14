@@ -50,6 +50,60 @@ const buildService = (options: { hasWelcomeTemplate: boolean; existingStrategy?:
   return { service, mockFormModel };
 };
 
+const buildVoiceTemplate = (variables: readonly string[]) => ({
+  name: 'voice_booked',
+  language: 'es',
+  bodyText: variables.map((variable) => `{{${variable}}}`).join(' '),
+  bindings: [{ variable: 'customer_name', component: 'body' as const, format: 'named' as const, source: 'customer_first_name' as const }],
+});
+
+describe('MetaLeadFormsService voice booking template', () => {
+  it('stores the template on voice forms', async () => {
+    const { service, mockFormModel } = buildService({ hasWelcomeTemplate: true });
+    const inputTemplate = buildVoiceTemplate(['customer_name']);
+    await service.executeCreate({
+      formId: 'meta-1',
+      formName: 'Form',
+      flowStrategy: 'lead_conversation_voice',
+      voiceBookingTemplate: inputTemplate,
+    });
+    expect(mockFormModel.create).toHaveBeenCalledWith(expect.objectContaining({ voiceBookingTemplate: inputTemplate }));
+  });
+
+  it('ignores the template on non voice forms', async () => {
+    const { service, mockFormModel } = buildService({ hasWelcomeTemplate: true });
+    await service.executeCreate({
+      formId: 'meta-1',
+      formName: 'Form',
+      flowStrategy: 'lead_conversation',
+      voiceBookingTemplate: buildVoiceTemplate(['customer_name']),
+    });
+    expect(mockFormModel.create).toHaveBeenCalledWith(expect.not.objectContaining({ voiceBookingTemplate: expect.anything() }));
+  });
+
+  it('rejects a template with unbound variables', async () => {
+    const { service, mockFormModel } = buildService({ hasWelcomeTemplate: true });
+    const promise = service.executeCreate({
+      formId: 'meta-1',
+      formName: 'Form',
+      flowStrategy: 'lead_conversation_voice',
+      voiceBookingTemplate: buildVoiceTemplate(['customer_name', 'user_name']),
+    });
+    await expect(promise).rejects.toThrow('user_name');
+    expect(mockFormModel.create).not.toHaveBeenCalled();
+  });
+
+  it('clears the template when the update sends null', async () => {
+    const { service, mockFormModel } = buildService({ hasWelcomeTemplate: true, existingStrategy: 'lead_conversation_voice' });
+    await service.executeUpdate('f1', { voiceBookingTemplate: null });
+    expect(mockFormModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      'f1',
+      expect.objectContaining({ $unset: { voiceBookingTemplate: '' } }),
+      { new: true },
+    );
+  });
+});
+
 describe('MetaLeadFormsService V2 welcome template guard', () => {
   it('rejects creating a V2 form without a welcome template', async () => {
     const { service, mockFormModel } = buildService({ hasWelcomeTemplate: false });

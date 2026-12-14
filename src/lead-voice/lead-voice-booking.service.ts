@@ -30,6 +30,7 @@ import {
   type LeadVoicePaymentMethod,
 } from './constants/lead-voice.constants';
 import { VOICE_CALL_SLOT_OPTIONS } from './constants/lead-voice-slots.constants';
+import { LeadVoiceBookingNotifierService } from './lead-voice-booking-notifier.service';
 import { LeadVoiceSessionService } from './lead-voice-session.service';
 import {
   formatAdvisorConfirmAsk,
@@ -72,6 +73,7 @@ export class LeadVoiceBookingService {
     @Inject(forwardRef(() => LeadCallSlotService))
     private readonly callSlots: LeadCallSlotService,
     private readonly voiceSessionService: LeadVoiceSessionService,
+    private readonly bookingNotifier: LeadVoiceBookingNotifierService,
   ) {}
 
   async executeListSlots(
@@ -373,6 +375,7 @@ export class LeadVoiceBookingService {
       scheduledAt: result.scheduledAt,
       assignedVentorId: result.userId,
       status: 'scheduled',
+      ...(advisorName != null && advisorName.length > 0 ? { advisorName } : {}),
     });
     await this.messageModel.create({
       sessionId: session._id,
@@ -386,6 +389,11 @@ export class LeadVoiceBookingService {
       }`,
       delivered: true,
       timestamp: new Date(),
+    });
+    void this.bookingNotifier.executeNotifyBooked({
+      sessionId: input.sessionId,
+      scheduledAt: result.scheduledAt,
+      ventor: result.ventor,
     });
     return {
       success: true,

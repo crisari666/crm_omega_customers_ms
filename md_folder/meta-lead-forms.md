@@ -11,6 +11,10 @@ Admin registry (`meta_lead_forms`) maps Meta Lead Ads **formId** / **formName** 
 | `lead_conversation_v2` | Same ingest as `lead_conversation` (upsert **without** assign unless form distribution is on, delayed welcome on leads line, bot may assign on booking) but the conversation runs the V2 AI assistant (`lead-conversation-v2.md`). Creating/updating a form with this strategy returns 409 until the assistant `welcomeTemplate` is configured (`/dashboard/lead-assistant`). |
 | `lead_conversation_voice` | Upsert **without** WhatsApp welcome. Adopts `flowVersion: voice` session and schedules BullMQ `lead-voice-outbound` (same delay setting). AI dials the lead via `crm_voice_agent` + Twilio VoiceAgent pool; short script confirms interest and books advisor slot. See `lead-conversation-voice.md`. |
 
+### Voice booking template (voice forms only)
+
+`voiceBookingTemplate?: LeadTemplateRef` on `meta_lead_forms` (create/update DTO field; `null` on update clears it; ignored for other strategies; 400 when a body variable has no binding). Sent after a voice booking when the lead has no open 24h WhatsApp window. Inside the window the free-form confirmation + advisor card is sent instead. Edited in the form drawer (`/dashboard/meta-lead-forms`). See `lead-conversation-voice.md`.
+
 ### Per-form lead distribution (opt-in)
 
 Optional fields on `meta_lead_forms`:

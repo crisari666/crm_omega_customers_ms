@@ -14,7 +14,11 @@ import {
   DEFAULT_OUTBOUND_DELAY_MINUTES,
   META_LEAD_FORM_SETTINGS_KEY,
 } from './constants/meta-lead-form.constants';
+import { LeadTemplateRefDto } from '../lead-assistant/dto/lead-template-ref.dto';
 import { LeadAssistantSettingsService } from '../lead-assistant/lead-assistant-settings.service';
+import { findUnboundTemplateVariables } from '../lead-assistant/utils/find-unbound-template-variables.util';
+import { mapTemplateRef } from '../lead-assistant/utils/map-template-ref.util';
+import type { LeadTemplateRef } from '../lead-conversation/types/lead-template-ref.type';
 import { CreateMetaLeadFormDto } from './dto/create-meta-lead-form.dto';
 import { UpdateMetaLeadFormDto } from './dto/update-meta-lead-form.dto';
 import { UpdateMetaLeadFormSettingsDto } from './dto/update-meta-lead-form-settings.dto';
@@ -88,6 +92,7 @@ export class MetaLeadFormsService {
     const formId = dto.formId.trim();
     const formName = dto.formName.trim();
     await this.assertV2WelcomeTemplate(dto.flowStrategy);
+    const voiceBookingTemplate = this.resolveVoiceBookingTemplate(dto.flowStrategy, dto.voiceBookingTemplate);
     const existing = await this.metaLeadFormModel.findOne({ formId }).lean().exec();
     if (existing != null) {
       throw new ConflictException(`Form id ${formId} is already registered`);
@@ -106,6 +111,9 @@ export class MetaLeadFormsService {
       notes: (dto.notes ?? '').trim(),
       leadsDistributionEnabled,
       leadsDistribution,
+      ...(voiceBookingTemplate != null
+        ? { voiceBookingTemplate: { ...voiceBookingTemplate, bindings: [...voiceBookingTemplate.bindings] } }
+        : {}),
       ...(createdByOfficeUserId != null && createdByOfficeUserId.length > 0
         ? { createdByOfficeUserId }
         : {}),
@@ -115,7 +123,8 @@ export class MetaLeadFormsService {
   }
 
   async executeUpdate(id: string, dto: UpdateMetaLeadFormDto): Promise<MetaLeadFormListItem> {
-    await this.assertV2WelcomeTemplate(await this.resolveResultingFlowStrategy(id, dto));
+    const resultingStrategy = await this.resolveResultingFlowStrategy(id, dto);
+    await this.assertV2WelcomeTemplate(resultingStrategy);
     const existing = await this.metaLeadFormModel.findById(id).lean().exec();
     if (existing == null) {
       throw new NotFoundException(`Meta lead form ${id} was not found`);
@@ -159,8 +168,20 @@ export class MetaLeadFormsService {
       setFields.leadsDistributionEnabled = leadsDistributionEnabled;
       setFields.leadsDistribution = leadsDistribution;
     }
+    const voiceBookingTemplate = this.resolveVoiceBookingTemplate(resultingStrategy, dto.voiceBookingTemplate);
+    if (voiceBookingTemplate != null) {
+      setFields.voiceBookingTemplate = voiceBookingTemplate;
+    }
+    const shouldClearTemplate = dto.voiceBookingTemplate === null;
     const updated = await this.metaLeadFormModel
-      .findByIdAndUpdate(id, { $set: setFields }, { new: true })
+      .findByIdAndUpdate(
+        id,
+        {
+          $set: setFields,
+          ...(shouldClearTemplate ? { $unset: { voiceBookingTemplate: '' } } : {}),
+        },
+        { new: true },
+      )
       .lean()
       .exec();
     if (updated == null) {
@@ -295,6 +316,26 @@ export class MetaLeadFormsService {
     return existing.flowStrategy;
   }
 
+  /**
+   * Maps the voice booking template DTO; only voice forms keep it, and every variable must be bound.
+   * Returns undefined when nothing should be stored.
+   */
+  private resolveVoiceBookingTemplate(
+    flowStrategy: MetaLeadFormFlowStrategy,
+    template: LeadTemplateRefDto | null | undefined,
+  ): LeadTemplateRef | undefined {
+    if (template == null || flowStrategy !== 'lead_conversation_voice') {
+      return undefined;
+    }
+    const unbound = findUnboundTemplateVariables(template);
+    if (unbound.length > 0) {
+      throw new BadRequestException(
+        `La plantilla "${template.name}" tiene variables sin asignar: ${unbound.join(', ')}.`,
+      );
+    }
+    return mapTemplateRef(template);
+  }
+
   /** V2 forms send the assistant welcome template, so it must be configured first. */
   private async assertV2WelcomeTemplate(flowStrategy: MetaLeadFormFlowStrategy): Promise<void> {
     if (flowStrategy !== 'lead_conversation_v2') {
@@ -349,6 +390,7 @@ export class MetaLeadFormsService {
       readonly leads?: readonly string[];
       readonly total?: number;
     }[];
+    readonly voiceBookingTemplate?: LeadTemplateRef;
     readonly createdByOfficeUserId?: string;
     readonly createdAt?: Date;
     readonly updatedAt?: Date;
@@ -362,6 +404,9 @@ export class MetaLeadFormsService {
       notes: row.notes ?? '',
       leadsDistributionEnabled: row.leadsDistributionEnabled === true,
       leadsDistribution: mapStoredDistribution(row.leadsDistribution),
+      ...(row.voiceBookingTemplate != null
+        ? { voiceBookingTemplate: mapTemplateRef(row.voiceBookingTemplate) }
+        : {}),
       createdByOfficeUserId: row.createdByOfficeUserId,
       createdAt: row.createdAt?.toISOString(),
       updatedAt: row.updatedAt?.toISOString(),

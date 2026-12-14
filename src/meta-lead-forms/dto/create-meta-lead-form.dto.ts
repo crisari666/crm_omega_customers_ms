@@ -1,3 +1,4 @@
+import { Type } from 'class-transformer';
 import {
   ArrayUnique,
   IsArray,
@@ -6,7 +7,10 @@ import {
   IsOptional,
   IsString,
   MinLength,
+  ValidateIf,
+  ValidateNested,
 } from 'class-validator';
+import { LeadTemplateRefDto } from '../../lead-assistant/dto/lead-template-ref.dto';
 import {
   META_LEAD_FORM_FLOW_STRATEGIES,
   type MetaLeadFormFlowStrategy,
@@ -42,4 +46,10 @@ export class CreateMetaLeadFormDto {
   @ArrayUnique()
   @IsString({ each: true })
   distributionUserIds?: string[];
+
+  /** Voice strategy: template sent after a booking when the 24h window is closed. */
+  @ValidateIf((_object, value: unknown) => value !== undefined && value !== null)
+  @ValidateNested()
+  @Type(() => LeadTemplateRefDto)
+  voiceBookingTemplate?: LeadTemplateRefDto | null;
 }
