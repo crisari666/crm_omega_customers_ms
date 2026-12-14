@@ -19,6 +19,7 @@ import {
 } from '../customer/schemas/meta-lead-campaign.schema';
 import { buildLeadVoiceFlowId } from './constants/lead-voice.constants';
 import { LeadVoiceCallRecordService } from './lead-voice-call-record.service';
+import { LeadVoiceRetryService } from './lead-voice-retry.service';
 import type { LeadVoiceFailureReason } from './types/lead-voice-failure-reason.type';
 import type { LeadVoiceCallStatus } from './types/lead-voice-call-status.type';
 import type { LeadVoiceCallTrigger } from './types/lead-voice-call-trigger.type';
@@ -48,6 +49,7 @@ export class LeadVoiceSessionService {
     private readonly adCampaignLookup: MetaLeadAdCampaignLookupService,
     private readonly configService: ConfigService,
     private readonly callRecordService: LeadVoiceCallRecordService,
+    private readonly retryService: LeadVoiceRetryService,
   ) {}
 
   async executeAdopt(input: AdoptLeadVoiceSessionInput): Promise<{
@@ -146,8 +148,8 @@ export class LeadVoiceSessionService {
     if (!Types.ObjectId.isValid(input.sessionId)) {
       return;
     }
-    await this.sessionModel
-      .updateOne(
+    const previous = await this.sessionModel
+      .findOneAndUpdate(
         { _id: new Types.ObjectId(input.sessionId) },
         {
           $set: {
@@ -159,10 +161,14 @@ export class LeadVoiceSessionService {
             ...(input.assignedVentorId != null ? { assignedVentorId: input.assignedVentorId } : {}),
             ...(input.status != null ? { status: input.status } : {}),
             ...(input.status === 'scheduled' ? { step: LeadConversationStep.Scheduled } : {}),
+            ...(this.shouldResetRetrySeries(input) ? { voiceRetryIndex: 0 } : {}),
           },
+          ...(input.voiceCallStatus === 'dialing' ? { $unset: { voiceNextRetryAt: '' } } : {}),
           $inc: { version: 1 },
         },
+        { new: false, projection: { voiceCallStatus: 1 } },
       )
+      .lean()
       .exec();
     await this.callRecordService.executeRecordTransition({
       sessionId: input.sessionId,
@@ -175,6 +181,37 @@ export class LeadVoiceSessionService {
       ...(input.advisorName != null ? { advisorName: input.advisorName } : {}),
       ...(input.failureReason != null ? { failureReason: input.failureReason } : {}),
     });
+    await this.reactToUnansweredCall({ input, previousStatus: previous?.voiceCallStatus });
+  }
+
+  /** A booked/declined/completed lead ends the retry series; a manual dial starts a fresh one. */
+  private shouldResetRetrySeries(input: {
+    readonly voiceCallStatus: LeadVoiceCallStatus;
+    readonly trigger?: LeadVoiceCallTrigger;
+  }): boolean {
+    if (input.voiceCallStatus === 'dialing') return input.trigger === 'manual';
+    return ['booked', 'declined', 'completed'].includes(input.voiceCallStatus);
+  }
+
+  /**
+   * An active call that ends `failed` or `voicemail` did not reach the lead: hand it to the retry
+   * ladder. A manual dial on an abandoned lead reopens the session.
+   */
+  private async reactToUnansweredCall(input: {
+    readonly input: { readonly sessionId: string; readonly voiceCallStatus: LeadVoiceCallStatus; readonly trigger?: LeadVoiceCallTrigger };
+    readonly previousStatus?: string;
+  }): Promise<void> {
+    const { sessionId, voiceCallStatus, trigger } = input.input;
+    if (voiceCallStatus === 'dialing' && trigger === 'manual') {
+      await this.sessionModel
+        .updateOne({ _id: new Types.ObjectId(sessionId), status: 'abandoned' }, { $set: { status: 'active' } })
+        .exec();
+      return;
+    }
+    const wasActive = input.previousStatus === 'dialing' || input.previousStatus === 'in_progress';
+    if (wasActive && (voiceCallStatus === 'failed' || voiceCallStatus === 'voicemail')) {
+      await this.retryService.executeHandleUnanswered(sessionId);
+    }
   }
 
   private async resolveProjectFromLeadgen(

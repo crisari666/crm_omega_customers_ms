@@ -36,6 +36,7 @@ import { escapeRegex } from './utils/escape-regex.util';
 import { formatLeadContactDisplay } from './utils/format-lead-contact-display.util';
 import { isInsideCustomerServiceWindow } from './utils/is-inside-customer-service-window.util';
 import { isSendableLeadPhone } from './utils/lead-identity-key.util';
+import { resolveDialablePhoneDigits } from '../lead-voice/utils/resolve-dialable-phone-digits.util';
 
 /** Only treat dial as busy for this window; stale `in_progress` must not block redial. */
 const VOICE_CALL_ACTIVE_TTL_MS = 3 * 60 * 1000;
@@ -330,21 +331,6 @@ function isVoiceCallActivelyBusy(
   }
   const ageMs = Date.now() - new Date(lastVoiceCallAt).getTime();
   return ageMs >= 0 && ageMs < VOICE_CALL_ACTIVE_TTL_MS;
-}
-
-function resolveDialablePhoneDigits(input: {
-  readonly customerPhone?: string;
-  readonly sessionWaId: string;
-}): string | null {
-  const fromCustomer = (input.customerPhone ?? '').replace(/\D/g, '');
-  if (fromCustomer.length >= 7) {
-    return fromCustomer;
-  }
-  const waId = input.sessionWaId.trim();
-  if (isSendableLeadPhone(waId)) {
-    return waId;
-  }
-  return null;
 }
 
 function toListItem(session: SessionWithTimestamps, contact?: CustomerContact): LeadConversationAdminListItem {

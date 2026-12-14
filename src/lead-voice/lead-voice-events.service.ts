@@ -14,6 +14,7 @@ import { parseLeadVoiceSessionId } from './constants/lead-voice.constants';
 import { LeadVoiceCallRecordService } from './lead-voice-call-record.service';
 import { LeadVoiceSessionService } from './lead-voice-session.service';
 import type { LeadVoiceEventPayload } from './types/lead-voice-event.type';
+import { isUnansweredTwilioCallStatus } from './utils/is-unanswered-twilio-call-status.util';
 
 /**
  * Persists lead-voice outcomes forwarded from omega_office_back.
@@ -81,8 +82,29 @@ export class LeadVoiceEventsService {
       return;
     }
     if (action === 'call.voice_connection_closed') {
+      if (isUnansweredTwilioCallStatus(payload.callStatus)) {
+        await this.executeMarkUnansweredIfStillActive(sessionId, payload.callSid);
+        return;
+      }
       await this.executeMarkCompletedIfStillActive(sessionId, payload.callSid);
     }
+  }
+
+  /** The leg ended with no-answer/busy/canceled: close it as `failed` so the retry ladder takes over. */
+  private async executeMarkUnansweredIfStillActive(
+    sessionId: string,
+    callSid: string | undefined,
+  ): Promise<void> {
+    const session = await this.sessionModel.findById(sessionId).select({ voiceCallStatus: 1 }).lean().exec();
+    if (session?.voiceCallStatus !== 'dialing' && session?.voiceCallStatus !== 'in_progress') {
+      return;
+    }
+    await this.voiceSessionService.executePatchVoiceStatus({
+      sessionId,
+      voiceCallStatus: 'failed',
+      failureReason: 'no_answer',
+      callSid,
+    });
   }
 
   /** Clears stuck dialing/in_progress when the Twilio leg ends without a booked outcome. */

@@ -22,6 +22,7 @@ import { LeadAssistantModule } from '../lead-assistant/lead-assistant.module';
 import { MetaLeadFormsModule } from '../meta-lead-forms/meta-lead-forms.module';
 import { MetaLeadForm, MetaLeadFormSchema } from '../meta-lead-forms/schemas/meta-lead-form.schema';
 import { LEAD_VOICE_OUTBOUND_QUEUE } from './constants/lead-voice.constants';
+import { LeadVoiceCallWindowService } from './lead-voice-call-window.service';
 import { LeadVoiceCallRecordService } from './lead-voice-call-record.service';
 import { LeadVoiceCallsAdminController } from './lead-voice-calls-admin.controller';
 import { LeadVoiceCallsAdminService } from './lead-voice-calls-admin.service';
@@ -36,6 +37,7 @@ import { LeadVoiceOutboundProcessor } from './lead-voice-outbound.processor';
 import { LeadVoiceOutboundScheduler } from './lead-voice-outbound.scheduler';
 import { LeadVoiceOutboundService } from './lead-voice-outbound.service';
 import { LeadVoiceStaleCallsReaperService } from './lead-voice-stale-calls-reaper.service';
+import { LeadVoiceRetryService } from './lead-voice-retry.service';
 import { LeadVoiceSessionService } from './lead-voice-session.service';
 
 @Module({
@@ -66,8 +68,10 @@ import { LeadVoiceSessionService } from './lead-voice-session.service';
   controllers: [LeadVoiceInternalController, LeadVoiceEventsRmqController, LeadVoiceCallsAdminController],
   providers: [
     LeadVoiceCallRecordService,
+    LeadVoiceCallWindowService,
     LeadVoiceCallsAdminService,
     LeadVoiceSessionService,
+    LeadVoiceRetryService,
     LeadVoiceBookingService,
     LeadVoiceBookingNotifierService,
     LeadVoiceOfficeClientService,

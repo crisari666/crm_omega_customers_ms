@@ -89,4 +89,22 @@ describe('LeadVoiceOutboundService.executeDelayedDial', () => {
       expect.objectContaining({ voiceCallStatus: 'failed', failureReason: 'dial_error' }),
     );
   });
+
+  it('skips a retry dial when the lead was abandoned meanwhile', async () => {
+    const abandonedModel = {
+      findById: jest.fn().mockReturnValue(chain({ _id: new Types.ObjectId(sessionId), flowVersion: 'voice', status: 'abandoned' })),
+      updateOne: jest.fn().mockReturnValue(chain({})),
+    };
+    const abandonedService = new LeadVoiceOutboundService(
+      abandonedModel as never,
+      {} as never,
+      mockOffice as never,
+      mockVoiceSession as never,
+      { findProjectById: jest.fn() } as never,
+      { get: jest.fn().mockReturnValue(undefined) } as never,
+      { executeGetOrCreate: jest.fn().mockResolvedValue({ businessName: 'GTower' }) } as never,
+    );
+    await abandonedService.executeDelayedDial({ ...inputJob, trigger: 'retry' });
+    expect(mockOffice.executeStartOutboundCall).not.toHaveBeenCalled();
+  });
 });

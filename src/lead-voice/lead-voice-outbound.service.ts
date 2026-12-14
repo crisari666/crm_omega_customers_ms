@@ -56,6 +56,10 @@ export class LeadVoiceOutboundService {
       this.logger.log(`Lead voice dial skip: already booked sessionId=${job.sessionId}`);
       return DONE;
     }
+    if (job.trigger === 'retry' && (session.status === 'abandoned' || session.status === 'disqualified')) {
+      this.logger.log(`Lead voice retry skip: session ${session.status} sessionId=${job.sessionId}`);
+      return DONE;
+    }
     const brand = await this.resolveBrand();
     const location =
       this.configService.get<string>('leadConversation.location')?.trim() ||

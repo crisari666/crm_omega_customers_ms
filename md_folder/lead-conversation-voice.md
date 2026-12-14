@@ -36,6 +36,14 @@ Warm, one beat at a time. Lead-voice speak speed `1.0`. Think model override: Op
 - Sent via `LeadMessageDispatcherService` (`lead_conversation.send.v1`), logged in the session transcript.
 - Template config: **global**, `lead_assistant_settings.voiceBookingTemplate` (`PATCH admin/customer/lead-assistant/settings` `{voiceBookingTemplate}`, `null` clears; 400 on unbound variables), edited in crm_lots_agents `/dashboard/lead-voice-calls` via the **Plantilla de confirmación** button (dialog; needs no voice form to exist). Optional per-form override `meta_lead_forms.voiceBookingTemplate` (API only, wins over the global one) ( variables must all be bound). Extra binding sources: `schedule_date` (`viernes 11 de diciembre`), `schedule_time` (`9:00 a. m.`), `advisor_name`, `advisor_whatsapp` (digits of `phone`, else `phoneJob`). Suggested variable names: `customer_name`, `date_schedule`, `time_schedule`, `user_name`, `company_name` (`business_name` source), `agent_whatsapp_number`.
 
+## No-answer retries
+
+- **Policy** (`lead_assistant_settings.voiceRetryPolicy`, `PATCH admin/customer/lead-assistant/settings`; always returned with defaults): `retryDelaysMinutes[]` (max 10, 1..10080 min each; delay `k` = wait after unanswered attempt `k`), `windowStartHour`/`windowEndHour` (Bogota, default 8-20, start < end). Default `[10,180,10,180,10]` = 2 calls now, 2 calls 3h later, 2 calls 3h after (6 total). Edited in crm_lots_agents `/dashboard/lead-voice-calls` → **Estrategia de reintentos**.
+- **Unanswered** = Twilio `no-answer|busy|canceled|failed` on `call.voice_connection_closed` (→ `failed` + `failureReason: no_answer`), `voicemail`, `call.init_failed`, dial rejected for good (`dial_error`, `no_capacity` after max queue wait). A connected conversation that ends without booking/decline (`completed`) is NOT retried.
+- **Hook**: `LeadVoiceSessionService.executePatchVoiceStatus` hands an active (`dialing|in_progress`) call that ends `failed|voicemail` to `LeadVoiceRetryService`, which enqueues a `trigger: retry` job at `now + delay[voiceRetryIndex]` (pushed into the window) and increments `voiceRetryIndex` / sets `voiceNextRetryAt`. Ladder exhausted → session `status: abandoned`. `booked|declined|completed` reset the index; a manual dial resets it and reopens an abandoned session.
+- **Window**: `LeadVoiceCallWindowService` + `resolveNextCallWindowStart`. Scheduler (`executeScheduleAt`, also used for the first Meta dial) and processor (`moveToDelayed` + `DelayedError`) keep automatic dials inside it; `trigger: manual` ignores it.
+- **Never WhatsApp**: voice sessions get no welcome/reminder/recovery; inbound WhatsApp stays transcript-only. Stale reaper still closes orphaned calls as `completed` (not retried: the call may have connected).
+
 ## Voice slots (WhatsApp unchanged)
 
 |                       | WhatsApp default                    | Voice                                                                                   |

@@ -119,6 +119,14 @@ export class LeadConversationSession {
   @Prop({ type: Date, required: false })
   lastVoiceCallAt?: Date;
 
+  /** Unanswered-call retries already scheduled in the current series (index into the retry delays). */
+  @Prop({ type: Number, default: 0 })
+  voiceRetryIndex?: number;
+
+  /** When the next automatic re-dial is due; cleared once that dial starts. */
+  @Prop({ type: Date, required: false })
+  voiceNextRetryAt?: Date;
+
   @Prop({ required: false })
   voiceFromNumber?: string;
 
