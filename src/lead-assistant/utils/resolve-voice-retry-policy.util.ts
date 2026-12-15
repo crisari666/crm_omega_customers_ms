@@ -11,5 +11,6 @@ export function resolveVoiceRetryPolicy(stored?: Partial<LeadVoiceRetryPolicy> |
     retryDelaysMinutes: [...(stored?.retryDelaysMinutes ?? LEAD_VOICE_DEFAULT_RETRY_DELAYS_MINUTES)],
     windowStartHour: stored?.windowStartHour ?? LEAD_VOICE_DEFAULT_WINDOW_START_HOUR,
     windowEndHour: stored?.windowEndHour ?? LEAD_VOICE_DEFAULT_WINDOW_END_HOUR,
+    fallbackToAgent: stored?.fallbackToAgent ?? true,
   };
 }

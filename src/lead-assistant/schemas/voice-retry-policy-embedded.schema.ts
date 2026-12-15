@@ -11,6 +11,10 @@ export class VoiceRetryPolicyEmbedded {
 
   @Prop({ type: Number, required: true })
   windowEndHour: number;
+
+  /** Hand the lead to the V2 WhatsApp conversation when every re-dial failed (default on). */
+  @Prop({ type: Boolean, default: true })
+  fallbackToAgent: boolean;
 }
 
 export const VoiceRetryPolicyEmbeddedSchema = SchemaFactory.createForClass(VoiceRetryPolicyEmbedded);

@@ -109,6 +109,7 @@ export class LeadAssistantSettingsService {
         retryDelaysMinutes: [...dto.voiceRetryPolicy.retryDelaysMinutes],
         windowStartHour: dto.voiceRetryPolicy.windowStartHour,
         windowEndHour: dto.voiceRetryPolicy.windowEndHour,
+        fallbackToAgent: dto.voiceRetryPolicy.fallbackToAgent ?? true,
       };
     }
     const unsetFields: Record<string, ''> = {

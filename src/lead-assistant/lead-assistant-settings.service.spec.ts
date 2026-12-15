@@ -26,14 +26,21 @@ describe('LeadAssistantSettingsService voiceRetryPolicy', () => {
       retryDelaysMinutes: [10, 180, 10, 180, 10],
       windowStartHour: 8,
       windowEndHour: 20,
+      fallbackToAgent: true,
     });
   });
 
   it('stores a valid policy', async () => {
-    const inputPolicy = { retryDelaysMinutes: [5, 60], windowStartHour: 9, windowEndHour: 18 };
+    const inputPolicy = { retryDelaysMinutes: [5, 60], windowStartHour: 9, windowEndHour: 18, fallbackToAgent: false };
     await service.executeUpdate({ voiceRetryPolicy: inputPolicy });
     const [, update] = model.findOneAndUpdate.mock.calls[0];
     expect(update.$set.voiceRetryPolicy).toEqual(inputPolicy);
+  });
+
+  it('keeps the V2 fallback on when the client omits it', async () => {
+    await service.executeUpdate({ voiceRetryPolicy: { retryDelaysMinutes: [5], windowStartHour: 9, windowEndHour: 18 } });
+    const [, update] = model.findOneAndUpdate.mock.calls[0];
+    expect(update.$set.voiceRetryPolicy.fallbackToAgent).toBe(true);
   });
 
   it('rejects a window whose start is not before its end', async () => {

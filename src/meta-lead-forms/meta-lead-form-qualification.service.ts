@@ -74,7 +74,11 @@ export class MetaLeadFormQualificationService {
       .select('_id lastInboundAt')
       .lean()
       .exec();
-    if (existingSession != null && (await this.hasInboundAfterLeadForm(job, existingSession.lastInboundAt))) {
+    if (
+      job.forceSend !== true &&
+      existingSession != null &&
+      (await this.hasInboundAfterLeadForm(job, existingSession.lastInboundAt))
+    ) {
       this.logger.log(
         `Delayed outbound skip: inbound already exists waId=${phone} leadgenId=${job.leadgenId}`,
       );

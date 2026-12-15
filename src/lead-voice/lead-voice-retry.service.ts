@@ -7,6 +7,7 @@ import {
   LeadConversationSession,
   LeadConversationSessionDocument,
 } from '../lead-conversation/schemas/lead-conversation-session.schema';
+import { LeadVoiceAgentHandoffService } from './lead-voice-agent-handoff.service';
 import { LeadVoiceOutboundScheduler } from './lead-voice-outbound.scheduler';
 import type { LeadVoiceRetryOutcome } from './types/lead-voice-retry-outcome.type';
 import { resolveDialablePhoneDigits } from './utils/resolve-dialable-phone-digits.util';
@@ -15,7 +16,8 @@ const MS_PER_MINUTE = 60_000;
 
 /**
  * Re-dials AI voice leads that did not answer following the admin retry ladder. When the ladder
- * is exhausted the session is abandoned: the lead is never contacted over WhatsApp.
+ * is exhausted the lead is handed to the V2 WhatsApp AI conversation (policy `fallbackToAgent`);
+ * if that is off or impossible the session is abandoned.
  */
 @Injectable()
 export class LeadVoiceRetryService {
@@ -28,6 +30,7 @@ export class LeadVoiceRetryService {
     private readonly customerModel: Model<CustomerDocument>,
     private readonly assistantSettings: LeadAssistantSettingsService,
     private readonly scheduler: LeadVoiceOutboundScheduler,
+    private readonly handoffService: LeadVoiceAgentHandoffService,
   ) {}
 
   /** Best effort: never throws, a retry problem must not break the call event pipeline. */
@@ -51,6 +54,9 @@ export class LeadVoiceRetryService {
     const retryIndex = session.voiceRetryIndex ?? 0;
     const delayMinutes = voiceRetryPolicy.retryDelaysMinutes[retryIndex];
     if (delayMinutes == null) {
+      if ((await this.handoffService.executeHandoff(session._id)) === 'handed_off') {
+        return { outcome: 'handed_off' };
+      }
       await this.abandon(session._id);
       return { outcome: 'abandoned' };
     }

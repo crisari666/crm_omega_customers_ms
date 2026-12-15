@@ -5,4 +5,6 @@ export type LeadVoiceRetryPolicy = {
   /** Calling window in Bogota wall hours: dials happen in `[start, end)`. */
   readonly windowStartHour: number;
   readonly windowEndHour: number;
+  /** When the ladder is exhausted, continue with the V2 WhatsApp AI conversation instead of abandoning the lead. */
+  readonly fallbackToAgent: boolean;
 };

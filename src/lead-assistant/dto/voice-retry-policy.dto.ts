@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsInt, Max, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, Max, Min } from 'class-validator';
 import {
   LEAD_VOICE_RETRY_MAX_DELAYS,
   LEAD_VOICE_RETRY_MAX_DELAY_MINUTES,
@@ -22,4 +22,8 @@ export class VoiceRetryPolicyDto {
   @Min(1)
   @Max(24)
   windowEndHour: number;
+
+  @IsOptional()
+  @IsBoolean()
+  fallbackToAgent?: boolean;
 }

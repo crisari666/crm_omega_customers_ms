@@ -13,10 +13,11 @@ const chain = <T>(value: T): Record<string, jest.Mock> => {
 describe('LeadVoiceRetryService', () => {
   const sessionObjectId = new Types.ObjectId();
   const sessionId = sessionObjectId.toHexString();
-  const mockPolicy = { retryDelaysMinutes: [10, 180], windowStartHour: 8, windowEndHour: 20 };
+  const mockPolicy = { retryDelaysMinutes: [10, 180], windowStartHour: 8, windowEndHour: 20, fallbackToAgent: true };
   let sessionDoc: Record<string, unknown>;
   let sessionModel: { findById: jest.Mock; updateOne: jest.Mock };
   let scheduler: { executeScheduleAt: jest.Mock };
+  let handoff: { executeHandoff: jest.Mock };
   let service: LeadVoiceRetryService;
 
   beforeEach(() => {
@@ -35,11 +36,13 @@ describe('LeadVoiceRetryService', () => {
       updateOne: jest.fn().mockReturnValue(chain({})),
     };
     scheduler = { executeScheduleAt: jest.fn().mockImplementation(async (_job: unknown, runAt: Date) => runAt) };
+    handoff = { executeHandoff: jest.fn().mockResolvedValue('not_applicable') };
     service = new LeadVoiceRetryService(
       sessionModel as never,
       { findById: jest.fn().mockReturnValue(chain({ phone: '573001112233', name: 'Ana', lastName: 'Ruiz' })) } as never,
       { executeGetOrCreate: jest.fn().mockResolvedValue({ voiceRetryPolicy: mockPolicy }) } as never,
       scheduler as never,
+      handoff as never,
     );
   });
 
@@ -73,6 +76,15 @@ describe('LeadVoiceRetryService', () => {
       { _id: sessionObjectId },
       expect.objectContaining({ $set: { status: 'abandoned' } }),
     );
+  });
+
+  it('hands the lead to the V2 agent instead of abandoning when the hand-off applies', async () => {
+    sessionDoc.voiceRetryIndex = 2;
+    handoff.executeHandoff.mockResolvedValue('handed_off');
+    const actual = await service.executeHandleUnanswered(sessionId);
+    expect(actual.outcome).toBe('handed_off');
+    expect(handoff.executeHandoff).toHaveBeenCalledWith(sessionObjectId);
+    expect(sessionModel.updateOne).not.toHaveBeenCalled();
   });
 
   it('skips booked, abandoned and non-voice sessions', async () => {
