@@ -166,7 +166,7 @@ export class LeadVoiceSessionService {
           ...(input.voiceCallStatus === 'dialing' ? { $unset: { voiceNextRetryAt: '' } } : {}),
           $inc: { version: 1 },
         },
-        { new: false, projection: { voiceCallStatus: 1 } },
+        { new: false, projection: { voiceCallStatus: 1, voiceNextRetryAt: 1 } },
       )
       .lean()
       .exec();
@@ -181,7 +181,11 @@ export class LeadVoiceSessionService {
       ...(input.advisorName != null ? { advisorName: input.advisorName } : {}),
       ...(input.failureReason != null ? { failureReason: input.failureReason } : {}),
     });
-    await this.reactToUnansweredCall({ input, previousStatus: previous?.voiceCallStatus });
+    await this.reactToUnansweredCall({
+      input,
+      previousStatus: previous?.voiceCallStatus,
+      ...(previous?.voiceNextRetryAt != null ? { nextRetryAt: previous.voiceNextRetryAt } : {}),
+    });
   }
 
   /** A booked/declined/completed lead ends the retry series; a manual dial starts a fresh one. */
@@ -195,11 +199,14 @@ export class LeadVoiceSessionService {
 
   /**
    * An active call that ends `failed` or `voicemail` did not reach the lead: hand it to the retry
-   * ladder. A manual dial on an abandoned lead reopens the session.
+   * ladder. A `voicemail` event that loses the race against a `completed` patch (hang-up events
+   * arrive in parallel) still counts. A retry already pending is never scheduled twice. A manual
+   * dial on an abandoned lead reopens the session.
    */
   private async reactToUnansweredCall(input: {
     readonly input: { readonly sessionId: string; readonly voiceCallStatus: LeadVoiceCallStatus; readonly trigger?: LeadVoiceCallTrigger };
     readonly previousStatus?: string;
+    readonly nextRetryAt?: Date;
   }): Promise<void> {
     const { sessionId, voiceCallStatus, trigger } = input.input;
     if (voiceCallStatus === 'dialing' && trigger === 'manual') {
@@ -208,10 +215,19 @@ export class LeadVoiceSessionService {
         .exec();
       return;
     }
+    if (this.isRetryAlreadyPending(input.nextRetryAt)) {
+      return;
+    }
     const wasActive = input.previousStatus === 'dialing' || input.previousStatus === 'in_progress';
-    if (wasActive && (voiceCallStatus === 'failed' || voiceCallStatus === 'voicemail')) {
+    const isLateVoicemail = voiceCallStatus === 'voicemail' && input.previousStatus === 'completed';
+    const isUnanswered = voiceCallStatus === 'failed' || voiceCallStatus === 'voicemail';
+    if (isUnanswered && (wasActive || isLateVoicemail)) {
       await this.retryService.executeHandleUnanswered(sessionId);
     }
+  }
+
+  private isRetryAlreadyPending(nextRetryAt?: Date): boolean {
+    return nextRetryAt != null && new Date(nextRetryAt).getTime() > Date.now();
   }
 
   private async resolveProjectFromLeadgen(

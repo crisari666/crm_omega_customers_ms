@@ -13,14 +13,18 @@ const chain = <T>(value: T): Record<string, jest.Mock> => {
 describe('LeadVoiceSessionService.executePatchVoiceStatus retry hook', () => {
   const sessionId = new Types.ObjectId().toHexString();
   let previousStatus: string;
+  let nextRetryAt: Date | undefined;
   let sessionModel: { findOneAndUpdate: jest.Mock; updateOne: jest.Mock };
   let mockRetry: { executeHandleUnanswered: jest.Mock };
   let service: LeadVoiceSessionService;
 
   beforeEach(() => {
     previousStatus = 'in_progress';
+    nextRetryAt = undefined;
     sessionModel = {
-      findOneAndUpdate: jest.fn().mockImplementation(() => chain({ voiceCallStatus: previousStatus })),
+      findOneAndUpdate: jest
+        .fn()
+        .mockImplementation(() => chain({ voiceCallStatus: previousStatus, voiceNextRetryAt: nextRetryAt })),
       updateOne: jest.fn().mockReturnValue(chain({})),
     };
     mockRetry = { executeHandleUnanswered: jest.fn().mockResolvedValue({ outcome: 'scheduled' }) };
@@ -43,6 +47,31 @@ describe('LeadVoiceSessionService.executePatchVoiceStatus retry hook', () => {
   it('does not retry when the call was not active', async () => {
     previousStatus = 'completed';
     await service.executePatchVoiceStatus({ sessionId, voiceCallStatus: 'failed' });
+    expect(mockRetry.executeHandleUnanswered).not.toHaveBeenCalled();
+  });
+
+  it('retries a voicemail event that arrives after the call was marked completed', async () => {
+    previousStatus = 'completed';
+    await service.executePatchVoiceStatus({ sessionId, voiceCallStatus: 'voicemail' });
+    expect(mockRetry.executeHandleUnanswered).toHaveBeenCalledWith(sessionId);
+  });
+
+  it('does not schedule a second retry for a duplicate voicemail event', async () => {
+    previousStatus = 'voicemail';
+    await service.executePatchVoiceStatus({ sessionId, voiceCallStatus: 'voicemail' });
+    expect(mockRetry.executeHandleUnanswered).not.toHaveBeenCalled();
+  });
+
+  it('does not schedule a retry while one is already pending', async () => {
+    previousStatus = 'in_progress';
+    nextRetryAt = new Date(Date.now() + 600_000);
+    await service.executePatchVoiceStatus({ sessionId, voiceCallStatus: 'voicemail' });
+    expect(mockRetry.executeHandleUnanswered).not.toHaveBeenCalled();
+  });
+
+  it.each(['booked', 'declined'] as const)('never retries a %s call', async (voiceCallStatus) => {
+    previousStatus = 'in_progress';
+    await service.executePatchVoiceStatus({ sessionId, voiceCallStatus });
     expect(mockRetry.executeHandleUnanswered).not.toHaveBeenCalled();
   });
 
