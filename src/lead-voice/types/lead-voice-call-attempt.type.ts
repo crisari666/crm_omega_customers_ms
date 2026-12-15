@@ -1,3 +1,5 @@
+import type { LeadVoiceConnectionQuality } from './lead-voice-connection-quality.type';
+import type { LeadVoiceInterestLevel } from './lead-voice-interest-level.type';
 import type { LeadVoiceCallStatus } from './lead-voice-call-status.type';
 import type { LeadVoiceCallTrigger } from './lead-voice-call-trigger.type';
 
@@ -10,4 +12,8 @@ export type LeadVoiceCallAttempt = {
   readonly startedAt: string;
   readonly durationSeconds?: number;
   readonly hasTranscript: boolean;
+  /** AI analysis headline, when the call was analyzed. */
+  readonly connection?: LeadVoiceConnectionQuality;
+  readonly interestLevel?: LeadVoiceInterestLevel;
+  readonly flowScore?: number;
 };

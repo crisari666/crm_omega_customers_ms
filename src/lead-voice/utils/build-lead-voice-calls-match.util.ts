@@ -19,6 +19,8 @@ export function buildLeadVoiceCallsMatch(input: LeadVoiceCallsMatchInput): Recor
   if (query.status != null && input.ignoreStatus !== true) match.status = query.status;
   if (query.trigger != null) match.trigger = query.trigger;
   if (query.projectId) match.projectId = query.projectId;
+  if (query.interest != null) match['analysis.interestLevel'] = query.interest;
+  if (query.connection != null) match['analysis.connection'] = query.connection;
   if (query.search) {
     const pattern = new RegExp(escapeRegex(query.search), 'i');
     match.$or = [

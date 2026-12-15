@@ -1,12 +1,15 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, DefaultValuePipe, Get, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { ParseHexObjectIdPipe } from '../core/pipes/parse-hex-object-id.pipe';
 import { LeadVoiceCallsQueryDto } from './dto/lead-voice-calls-query.dto';
 import { LeadVoiceCallsAdminService } from './lead-voice-calls-admin.service';
+import type { LeadVoiceAnalyzePendingResult } from './types/lead-voice-analyze-pending-result.type';
 import type { LeadVoiceCallDetail } from './types/lead-voice-call-detail.type';
 import type { LeadVoiceCallGroupsPage } from './types/lead-voice-call-groups-page.type';
 import type { LeadVoiceCallTranscript } from './types/lead-voice-call-transcript.type';
 import type { LeadVoiceCallsPage } from './types/lead-voice-calls-page.type';
 import type { LeadVoiceCallsSummary } from './types/lead-voice-calls-summary.type';
+
+const DEFAULT_ANALYZE_PENDING_LIMIT = 25;
 
 /**
  * CRM admin audit of AI voice calls to leads (JWT via TokenJwtMiddleware on `/admin/customer`).
@@ -38,5 +41,19 @@ export class LeadVoiceCallsAdminController {
   @Get(':callId/transcript')
   getCallTranscript(@Param('callId', ParseHexObjectIdPipe) callId: string): Promise<LeadVoiceCallTranscript> {
     return this.adminService.getCallTranscript(callId);
+  }
+
+  /** Back-fill of old calls without analysis (`limit` newest, default 25); never re-dials. */
+  @Post('analyze-pending')
+  analyzePending(
+    @Query('limit', new DefaultValuePipe(DEFAULT_ANALYZE_PENDING_LIMIT), ParseIntPipe) limit: number,
+  ): Promise<LeadVoiceAnalyzePendingResult> {
+    return this.adminService.executeAnalyzePending(limit);
+  }
+
+  /** (Re)runs the DeepSeek analysis of the call; never re-dials the lead. */
+  @Post(':callId/analyze')
+  analyzeCall(@Param('callId', ParseHexObjectIdPipe) callId: string): Promise<LeadVoiceCallDetail> {
+    return this.adminService.executeAnalyzeCall(callId);
   }
 }

@@ -47,8 +47,9 @@ describe('LeadVoiceCallsAdminService', () => {
     aggregate: jest.Mock;
     exists: jest.Mock;
   };
-  let messageModel: { find: jest.Mock };
+  let messageModel: { find: jest.Mock; distinct: jest.Mock };
   let customerModel: { find: jest.Mock };
+  let analysisService: { executeAnalyzeCall: jest.Mock };
   let service: LeadVoiceCallsAdminService;
 
   beforeEach(() => {
@@ -59,11 +60,20 @@ describe('LeadVoiceCallsAdminService', () => {
       aggregate: jest.fn(),
       exists: jest.fn().mockReturnValue(chain({ _id: callId })),
     };
-    messageModel = { find: jest.fn() };
+    messageModel = {
+      find: jest.fn(),
+      distinct: jest.fn().mockReturnValue({ exec: jest.fn().mockResolvedValue([]) }),
+    };
     customerModel = {
       find: jest.fn().mockReturnValue(chain([{ _id: customerId, name: 'Ana', lastName: 'Gómez', phone: '3001112233' }])),
     };
-    service = new LeadVoiceCallsAdminService(callModel as never, messageModel as never, customerModel as never);
+    analysisService = { executeAnalyzeCall: jest.fn().mockResolvedValue({ interestScore: 50 }) };
+    service = new LeadVoiceCallsAdminService(
+      callModel as never,
+      messageModel as never,
+      customerModel as never,
+      analysisService as never,
+    );
   });
 
   it('lists flat calls with customer name and ISO timeline', async () => {
@@ -125,6 +135,8 @@ describe('LeadVoiceCallsAdminService', () => {
           byStatus: [{ _id: 'booked', count: 2 }],
           totals: [{ totalCalls: 5, avgDuration: 61.6 }],
           leads: [{ count: 3 }],
+          analysis: [{ analyzed: 4, avgFlow: 61.4, avgInterest: 47.5, withQuestions: 2, poorConnection: 1 }],
+          byInterest: [{ _id: 'high', count: 1 }],
         },
       ]),
     );
@@ -134,14 +146,51 @@ describe('LeadVoiceCallsAdminService', () => {
       uniqueLeads: 3,
       avgDurationSeconds: 62,
       byStatus: [{ key: 'booked', count: 2 }],
+      analyzedCalls: 4,
+      avgFlowScore: 61,
+      avgInterestScore: 48,
+      callsWithProjectQuestions: 2,
+      poorConnectionCalls: 1,
+      byInterest: [{ key: 'high', count: 1 }],
     });
   });
 
   it('returns zeros for an empty range', async () => {
-    callModel.aggregate.mockReturnValue(chain([{ byStatus: [], totals: [], leads: [] }]));
+    callModel.aggregate.mockReturnValue(
+      chain([{ byStatus: [], totals: [], leads: [], analysis: [], byInterest: [] }]),
+    );
     const actual = await service.getSummary(query);
     expect(actual.totalCalls).toBe(0);
     expect(actual.avgDurationSeconds).toBe(0);
+    expect(actual.analyzedCalls).toBe(0);
+    expect(actual.avgInterestScore).toBe(0);
+  });
+
+  it('includes the stored analysis in the call item', async () => {
+    const analysis = { connection: 'good', interestScore: 55, interestLevel: 'medium', flowScore: 50 };
+    callModel.find.mockReturnValue(chain([{ ...callRow, analysis }]));
+    const actual = await service.listCalls(query);
+    expect(actual.items[0].analysis).toEqual(analysis);
+  });
+
+  it('marks hasWhatsappConversation when the session has non-voice messages', async () => {
+    messageModel.distinct.mockReturnValue({ exec: jest.fn().mockResolvedValue([sessionId]) });
+    const actual = await service.listCalls(query);
+    expect(actual.items[0].hasWhatsappConversation).toBe(true);
+  });
+
+  it('analyzes one call manually and returns the refreshed detail', async () => {
+    const actual = await service.executeAnalyzeCall(String(callId));
+    expect(analysisService.executeAnalyzeCall).toHaveBeenCalledWith({ callId, source: 'manual' });
+    expect(actual.call.callId).toBe(String(callId));
+  });
+
+  it('back-fills pending calls without re-dialing', async () => {
+    callModel.find.mockReturnValue(chain([{ _id: callId }, { _id: new Types.ObjectId() }]));
+    analysisService.executeAnalyzeCall.mockResolvedValueOnce({}).mockResolvedValueOnce(null);
+    const actual = await service.executeAnalyzePending(10);
+    expect(actual).toEqual({ processed: 2, analyzed: 1, failed: 1 });
+    expect(analysisService.executeAnalyzeCall).toHaveBeenCalledWith(expect.objectContaining({ source: 'manual' }));
   });
 
   it('returns detail with sibling attempts', async () => {

@@ -1,3 +1,4 @@
+import type { LeadVoiceCallAnalysis } from './lead-voice-call-analysis.type';
 import type { LeadVoiceCallEventItem } from './lead-voice-call-event-item.type';
 import type { LeadVoiceFailureReason } from './lead-voice-failure-reason.type';
 import type { LeadVoiceCallStatus } from './lead-voice-call-status.type';
@@ -23,5 +24,11 @@ export type LeadVoiceCallItem = {
   readonly advisorName?: string;
   readonly failureReason?: LeadVoiceFailureReason;
   readonly hasTranscript: boolean;
+  /** True when the session has any non-voice WhatsApp message (booking template, V2, etc.). */
+  readonly hasWhatsappConversation: boolean;
+  /** AI analysis of the transcript (KPIs), when already analyzed. */
+  readonly analysis?: LeadVoiceCallAnalysis;
+  /** Why the last analysis attempt failed, when it did. */
+  readonly analysisError?: string;
   readonly events: LeadVoiceCallEventItem[];
 };
