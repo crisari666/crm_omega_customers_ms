@@ -24,12 +24,13 @@ export class LeadVoiceOutboundScheduler {
     private readonly callWindow: LeadVoiceCallWindowService,
   ) {}
 
+  /** First dial of a new lead: runs after the form delay at any hour (hot lead), ignoring the calling window. */
   async executeSchedule(input: LeadVoiceOutboundJobData): Promise<void> {
     const delayMs = await this.metaLeadFormsService.executeGetOutboundDelayMs();
-    await this.executeScheduleAt(input, new Date(Date.now() + delayMs));
+    await this.executeEnqueue(input, delayMs);
   }
 
-  /** Dial at `runAt`, pushed to the next calling-window opening when it falls outside 8am-8pm Bogota. */
+  /** Re-dial at `runAt`, pushed to the next calling-window opening when it falls outside the admin window. */
   async executeScheduleAt(input: LeadVoiceOutboundJobData, runAt: Date): Promise<Date> {
     const allowedAt = await this.callWindow.executeResolveNextAllowed(runAt);
     await this.executeEnqueue(input, Math.max(0, allowedAt.getTime() - Date.now()));

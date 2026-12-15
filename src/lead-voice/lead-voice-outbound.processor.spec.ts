@@ -40,9 +40,19 @@ describe('LeadVoiceOutboundProcessor', () => {
     expect(timestamp).toBeGreaterThanOrEqual(before + 20_000);
   });
 
-  it('defers an automatic dial outside the calling window without dialing', async () => {
+  it('dials the first automatic job even outside the calling window', async () => {
+    mockWindow.executeResolveNextAllowed.mockResolvedValue(new Date(Date.now() + 3_600_000));
+    mockJob.data = { ...inputData, trigger: 'auto' } as never;
+    mockOutbound.executeDelayedDial.mockResolvedValue({ outcome: 'done' });
+    await expect(processor.process(mockJob as never, 'tok')).resolves.toBeUndefined();
+    expect(mockWindow.executeResolveNextAllowed).not.toHaveBeenCalled();
+    expect(mockOutbound.executeDelayedDial).toHaveBeenCalled();
+  });
+
+  it('defers a retry dial outside the calling window without dialing', async () => {
     const mockOpensAt = new Date(Date.now() + 3_600_000);
     mockWindow.executeResolveNextAllowed.mockResolvedValue(mockOpensAt);
+    mockJob.data = { ...inputData, trigger: 'retry' } as never;
     await expect(processor.process(mockJob as never, 'tok')).rejects.toBeInstanceOf(DelayedError);
     expect(mockJob.moveToDelayed).toHaveBeenCalledWith(mockOpensAt.getTime(), 'tok');
     expect(mockOutbound.executeDelayedDial).not.toHaveBeenCalled();

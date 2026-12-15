@@ -41,9 +41,9 @@ export class LeadVoiceOutboundProcessor extends WorkerHost {
     throw new DelayedError();
   }
 
-  /** Automatic dials only run inside the calling window; manual "Llamar ahora" ignores it. */
+  /** Only re-dials respect the calling window; the first dial and manual "Llamar ahora" ignore it. */
   private async deferWhenOutsideCallWindow(job: Job<LeadVoiceOutboundJobData>, token?: string): Promise<void> {
-    if (job.data.trigger === 'manual') {
+    if (job.data.trigger !== 'retry') {
       return;
     }
     const now = new Date();
