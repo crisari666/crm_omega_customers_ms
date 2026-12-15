@@ -1,7 +1,8 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
+import type { LeadVoiceCallAnalysis } from '../types/lead-voice-call-analysis.type';
 import { LEAD_VOICE_CALL_STATUSES, type LeadVoiceCallStatus } from '../types/lead-voice-call-status.type';
-import type { LeadVoiceFailureReason } from '../types/lead-voice-failure-reason.type';
+import { LEAD_VOICE_FAILURE_REASONS, type LeadVoiceFailureReason } from '../types/lead-voice-failure-reason.type';
 import { LEAD_VOICE_CALL_TRIGGERS, type LeadVoiceCallTrigger } from '../types/lead-voice-call-trigger.type';
 
 export type LeadVoiceCallDocument = HydratedDocument<LeadVoiceCall>;
@@ -70,11 +71,25 @@ export class LeadVoiceCall {
   @Prop({ required: false })
   assignedVentorId?: string;
 
-  @Prop({ type: String, enum: ['no_capacity', 'dial_error'], required: false })
+  @Prop({ type: String, enum: LEAD_VOICE_FAILURE_REASONS, required: false })
   failureReason?: LeadVoiceFailureReason;
 
   @Prop({ type: Boolean, default: false })
   hasTranscript: boolean;
+
+  /** AI analysis (signals + KPIs) of the call transcript; see `LeadVoiceCallAnalysis`. */
+  @Prop({ type: MongooseSchema.Types.Mixed, required: false })
+  analysis?: LeadVoiceCallAnalysis;
+
+  @Prop({ type: Date, required: false })
+  analyzedAt?: Date;
+
+  @Prop({ type: String, required: false })
+  analysisModel?: string;
+
+  /** Last analysis failure (missing key, invalid JSON...); cleared on success. */
+  @Prop({ type: String, required: false })
+  analysisError?: string;
 
   @Prop({ type: [LeadVoiceCallEventSchema], default: [] })
   events: LeadVoiceCallEvent[];

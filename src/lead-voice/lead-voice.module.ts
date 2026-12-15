@@ -21,7 +21,11 @@ import { parseRedisUrl } from '../lead-conversation/utils/parse-redis-url.util';
 import { LeadAssistantModule } from '../lead-assistant/lead-assistant.module';
 import { MetaLeadFormsModule } from '../meta-lead-forms/meta-lead-forms.module';
 import { MetaLeadForm, MetaLeadFormSchema } from '../meta-lead-forms/schemas/meta-lead-form.schema';
+import { LeadVoiceAnalysisLlmService } from './analysis/lead-voice-analysis-llm.service';
+import { LeadVoiceBadConnectionService } from './analysis/lead-voice-bad-connection.service';
+import { LeadVoiceCallAnalysisService } from './analysis/lead-voice-call-analysis.service';
 import { LEAD_VOICE_OUTBOUND_QUEUE } from './constants/lead-voice.constants';
+import { LeadVoiceAgentHandoffService } from './lead-voice-agent-handoff.service';
 import { LeadVoiceCallWindowService } from './lead-voice-call-window.service';
 import { LeadVoiceCallRecordService } from './lead-voice-call-record.service';
 import { LeadVoiceCallsAdminController } from './lead-voice-calls-admin.controller';
@@ -72,6 +76,7 @@ import { LeadVoiceSessionService } from './lead-voice-session.service';
     LeadVoiceCallsAdminService,
     LeadVoiceSessionService,
     LeadVoiceRetryService,
+    LeadVoiceAgentHandoffService,
     LeadVoiceBookingService,
     LeadVoiceBookingNotifierService,
     LeadVoiceOfficeClientService,
@@ -80,6 +85,9 @@ import { LeadVoiceSessionService } from './lead-voice-session.service';
     LeadVoiceOutboundProcessor,
     LeadVoiceEventsService,
     LeadVoiceStaleCallsReaperService,
+    LeadVoiceAnalysisLlmService,
+    LeadVoiceBadConnectionService,
+    LeadVoiceCallAnalysisService,
   ],
   exports: [LeadVoiceSessionService, LeadVoiceOutboundScheduler],
 })
