@@ -188,13 +188,17 @@ export class LeadVoiceSessionService {
     });
   }
 
-  /** A booked/declined/completed lead ends the retry series; a manual dial starts a fresh one. */
+  /**
+   * A booked/declined lead ends the retry series; a manual dial starts a fresh one. A `completed`
+   * call does not reset it: the AI analysis resets only when the conversation was healthy, so a
+   * call the lead could not hear keeps climbing the ladder.
+   */
   private shouldResetRetrySeries(input: {
     readonly voiceCallStatus: LeadVoiceCallStatus;
     readonly trigger?: LeadVoiceCallTrigger;
   }): boolean {
     if (input.voiceCallStatus === 'dialing') return input.trigger === 'manual';
-    return ['booked', 'declined', 'completed'].includes(input.voiceCallStatus);
+    return ['booked', 'declined'].includes(input.voiceCallStatus);
   }
 
   /**

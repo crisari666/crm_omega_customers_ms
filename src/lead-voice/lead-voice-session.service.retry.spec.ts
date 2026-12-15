@@ -82,6 +82,14 @@ describe('LeadVoiceSessionService.executePatchVoiceStatus retry hook', () => {
     expect(update.$set.voiceRetryIndex).toBe(0);
   });
 
+  it('keeps the retry index on completed so the AI analysis decides whether to reset it', async () => {
+    previousStatus = 'in_progress';
+    await service.executePatchVoiceStatus({ sessionId, voiceCallStatus: 'completed' });
+    const [, update] = sessionModel.findOneAndUpdate.mock.calls[0];
+    expect(update.$set).not.toHaveProperty('voiceRetryIndex');
+    expect(mockRetry.executeHandleUnanswered).not.toHaveBeenCalled();
+  });
+
   it('reopens an abandoned session when an admin dials manually', async () => {
     await service.executePatchVoiceStatus({ sessionId, voiceCallStatus: 'dialing', trigger: 'manual' });
     expect(sessionModel.updateOne).toHaveBeenCalledWith(

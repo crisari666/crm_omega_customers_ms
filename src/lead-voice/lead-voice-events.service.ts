@@ -11,6 +11,7 @@ import {
   LeadConversationSessionDocument,
 } from '../lead-conversation/schemas/lead-conversation-session.schema';
 import { parseLeadVoiceSessionId } from './constants/lead-voice.constants';
+import { LeadVoiceCallAnalysisService } from './analysis/lead-voice-call-analysis.service';
 import { LeadVoiceCallRecordService } from './lead-voice-call-record.service';
 import { LeadVoiceSessionService } from './lead-voice-session.service';
 import type { LeadVoiceEventPayload } from './types/lead-voice-event.type';
@@ -30,6 +31,7 @@ export class LeadVoiceEventsService {
     private readonly messageModel: Model<LeadConversationMessageDocument>,
     private readonly voiceSessionService: LeadVoiceSessionService,
     private readonly callRecordService: LeadVoiceCallRecordService,
+    private readonly callAnalysisService: LeadVoiceCallAnalysisService,
     @Inject(forwardRef(() => CustomerCallLogsService))
     private readonly customerCallLogsService: CustomerCallLogsService,
   ) {}
@@ -46,6 +48,7 @@ export class LeadVoiceEventsService {
     if (action === 'call.transcript_complete') {
       await this.persistTranscript({ sessionId, payload });
       await this.executeMarkCompletedIfStillActive(sessionId, payload.callSid);
+      await this.executeAnalyzeLatestCall(sessionId);
       return;
     }
     if (action === 'call.voicemail_detected') {
@@ -88,6 +91,13 @@ export class LeadVoiceEventsService {
       }
       await this.executeMarkCompletedIfStillActive(sessionId, payload.callSid);
     }
+  }
+
+  /** Fire-and-forget: the LLM call must not delay the event ack; the service never throws. */
+  private async executeAnalyzeLatestCall(sessionId: string): Promise<void> {
+    const callId = await this.callRecordService.findLatestCallId(sessionId);
+    if (callId == null) return;
+    void this.callAnalysisService.executeAnalyzeCall({ callId, source: 'pipeline' });
   }
 
   /** The leg ended with no-answer/busy/canceled: close it as `failed` so the retry ladder takes over. */

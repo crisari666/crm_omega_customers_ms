@@ -26,6 +26,7 @@ describe('LeadVoiceEventsService call.voice_connection_closed', () => {
       { executePatchVoiceStatus: mockPatch } as never,
       {} as never,
       {} as never,
+      {} as never,
     );
   });
 
@@ -45,6 +46,32 @@ describe('LeadVoiceEventsService call.voice_connection_closed', () => {
   it('closes a connected call as completed (no retry)', async () => {
     await service.executeHandle({ action: 'call.voice_connection_closed', flowId, callStatus: 'completed' });
     expect(mockPatch).toHaveBeenCalledWith(expect.objectContaining({ voiceCallStatus: 'completed' }));
+  });
+
+  it('analyzes the latest call after the transcript is stored', async () => {
+    const callId = new Types.ObjectId();
+    const mockAnalyze = jest.fn().mockResolvedValue(null);
+    const localService = new LeadVoiceEventsService(
+      {
+        findById: jest
+          .fn()
+          .mockImplementation(() => chain({ _id: new Types.ObjectId(), customerId: new Types.ObjectId(), voiceCallStatus })),
+      } as never,
+      { create: jest.fn().mockResolvedValue({}) } as never,
+      { executePatchVoiceStatus: mockPatch } as never,
+      {
+        findLatestCallId: jest.fn().mockResolvedValue(callId),
+        executeMarkTranscript: jest.fn().mockResolvedValue(undefined),
+      } as never,
+      { executeAnalyzeCall: mockAnalyze } as never,
+      { ingestVoiceCallEvent: jest.fn().mockResolvedValue(undefined) } as never,
+    );
+    await localService.executeHandle({
+      action: 'call.transcript_complete',
+      flowId,
+      segments: [{ role: 'user', content: 'Hola' }],
+    });
+    expect(mockAnalyze).toHaveBeenCalledWith({ callId, source: 'pipeline' });
   });
 
   it('does nothing when the call already has an outcome', async () => {
