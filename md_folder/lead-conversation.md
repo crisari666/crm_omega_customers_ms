@@ -3,6 +3,8 @@
 Module: `src/lead-conversation/`. Scores Meta WhatsApp leads, saves answers, assigns a ventor once a call is scheduled.
 
 > **V2 exists:** a conversational LLM flow (`flowVersion: 'v2'`, score 0-100) selected per Meta form via `flowStrategy: lead_conversation_v2`. See [lead-conversation-v2.md](lead-conversation-v2.md). **This document describes V1, which is unchanged**; sessions with `flowVersion` other than `v2` follow the flow below. V2 reuses the call-slot booking, outbound queue and send RPC described here.
+>
+> **Voice exists:** Meta form strategy `lead_conversation_voice` dials the lead first. If the call cannot continue (WhatsApp request, cannot talk, or retries exhausted), the session hands off to V2 WhatsApp. See [lead-conversation-voice.md](lead-conversation-voice.md).
 
 ## Flow
 1. Meta → `omega_gateway` `POST /webhooks/lead_conversation` (no signature validation). The gateway emits `customers.lead_conversation.inbound.v1` on `crm.customers.whatsapp_integration`.
