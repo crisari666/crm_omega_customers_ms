@@ -60,6 +60,8 @@ describe('buildLeadVoicePrompt', () => {
     );
     expect(actual).toContain(formatVoicePeriodWindowAsk('morning'));
     expect(actual).toContain('Buenas noches');
+    expect(actual).toContain('continueOnWhatsapp');
+    expect(actual).toContain('Nunca digas que WhatsApp no es posible');
   });
 
   it('asks for project interest when no project title is known', () => {
