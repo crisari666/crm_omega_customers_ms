@@ -54,7 +54,7 @@ export class LeadVoiceRetryService {
     const retryIndex = session.voiceRetryIndex ?? 0;
     const delayMinutes = voiceRetryPolicy.retryDelaysMinutes[retryIndex];
     if (delayMinutes == null) {
-      if ((await this.handoffService.executeHandoff(session._id)) === 'handed_off') {
+      if ((await this.handoffService.executeHandoff(session._id, 'ladder_exhausted')) === 'handed_off') {
         return { outcome: 'handed_off' };
       }
       await this.abandon(session._id);

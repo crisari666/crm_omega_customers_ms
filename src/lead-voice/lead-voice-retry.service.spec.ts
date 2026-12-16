@@ -83,7 +83,7 @@ describe('LeadVoiceRetryService', () => {
     handoff.executeHandoff.mockResolvedValue('handed_off');
     const actual = await service.executeHandleUnanswered(sessionId);
     expect(actual.outcome).toBe('handed_off');
-    expect(handoff.executeHandoff).toHaveBeenCalledWith(sessionObjectId);
+    expect(handoff.executeHandoff).toHaveBeenCalledWith(sessionObjectId, 'ladder_exhausted');
     expect(sessionModel.updateOne).not.toHaveBeenCalled();
   });
 

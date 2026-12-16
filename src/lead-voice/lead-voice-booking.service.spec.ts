@@ -24,6 +24,8 @@ describe('LeadVoiceBookingService pending book slot', () => {
   };
   let voiceSessionService: { executePatchVoiceStatus: jest.Mock };
   let bookingNotifier: { executeNotifyBooked: jest.Mock };
+  let outboundScheduler: { executeCancelBySessionId: jest.Mock };
+  let handoffService: { executeHandoff: jest.Mock };
   let service: LeadVoiceBookingService;
 
   beforeEach(() => {
@@ -52,12 +54,16 @@ describe('LeadVoiceBookingService pending book slot', () => {
       executePatchVoiceStatus: jest.fn().mockResolvedValue(undefined),
     };
     bookingNotifier = { executeNotifyBooked: jest.fn().mockResolvedValue(undefined) };
+    outboundScheduler = { executeCancelBySessionId: jest.fn().mockResolvedValue(undefined) };
+    handoffService = { executeHandoff: jest.fn().mockResolvedValue('handed_off') };
     service = new LeadVoiceBookingService(
       sessionModel as never,
       messageModel as never,
       callSlots as never,
       voiceSessionService as never,
       bookingNotifier as never,
+      outboundScheduler as never,
+      handoffService as never,
     );
   });
 
@@ -139,5 +145,26 @@ describe('LeadVoiceBookingService pending book slot', () => {
     });
     expect(actual.success).toBe(false);
     expect(bookingNotifier.executeNotifyBooked).not.toHaveBeenCalled();
+  });
+
+  it('hands the lead to WhatsApp and cancels a pending re-dial', async () => {
+    const actual = await service.executeContinueOnWhatsapp({
+      sessionId,
+      flowId: `lead-voice:${sessionId}`,
+    });
+    expect(handoffService.executeHandoff).toHaveBeenCalledWith(sessionDoc._id, 'whatsapp_request');
+    expect(outboundScheduler.executeCancelBySessionId).toHaveBeenCalledWith(sessionId);
+    expect(actual.success).toBe(true);
+    expect(actual.message).toContain('WhatsApp');
+  });
+
+  it('does not cancel the re-dial when the WhatsApp hand-off is not applicable', async () => {
+    handoffService.executeHandoff.mockResolvedValue('not_applicable');
+    const actual = await service.executeContinueOnWhatsapp({
+      sessionId,
+      flowId: `lead-voice:${sessionId}`,
+    });
+    expect(actual.success).toBe(false);
+    expect(outboundScheduler.executeCancelBySessionId).not.toHaveBeenCalled();
   });
 });

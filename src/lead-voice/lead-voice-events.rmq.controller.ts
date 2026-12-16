@@ -8,6 +8,7 @@ import {
 } from '@nestjs/microservices';
 import {
   LEAD_VOICE_BOOK_PATTERN,
+  LEAD_VOICE_CONTINUE_WHATSAPP_PATTERN,
   LEAD_VOICE_DECLINE_PATTERN,
   LEAD_VOICE_EVENT_PATTERN,
   LEAD_VOICE_LIST_SLOTS_PATTERN,
@@ -50,6 +51,11 @@ type LeadVoiceSetPaymentRpcPayload = {
   readonly sessionId?: string;
   readonly flowId?: string;
   readonly paymentMethod?: string;
+};
+
+type LeadVoiceContinueWhatsappRpcPayload = {
+  readonly sessionId?: string;
+  readonly flowId?: string;
 };
 
 @Controller()
@@ -239,6 +245,27 @@ export class LeadVoiceEventsRmqController {
         sessionId,
         flowId,
         paymentMethod,
+      });
+    } finally {
+      this.safeAck(context);
+    }
+  }
+
+  @MessagePattern(LEAD_VOICE_CONTINUE_WHATSAPP_PATTERN)
+  async continueOnWhatsapp(
+    @Payload() payload: LeadVoiceContinueWhatsappRpcPayload,
+    @Ctx() context: RmqContext,
+  ): Promise<{ readonly success: boolean; readonly message: string }> {
+    try {
+      const flowId = payload.flowId?.trim() ?? '';
+      const sessionId =
+        payload.sessionId?.trim() || parseLeadVoiceSessionId(flowId) || '';
+      if (sessionId.length === 0 || flowId.length === 0) {
+        return { success: false, message: 'Missing sessionId or flowId' };
+      }
+      return await this.bookingService.executeContinueOnWhatsapp({
+        sessionId,
+        flowId,
       });
     } finally {
       this.safeAck(context);

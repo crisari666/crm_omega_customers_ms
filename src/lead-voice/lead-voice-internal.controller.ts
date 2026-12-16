@@ -8,6 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { BookLeadVoiceSlotDto } from './dto/book-lead-voice-slot.dto';
+import { ContinueLeadVoiceDto } from './dto/continue-lead-voice.dto';
 import { DeclineLeadVoiceDto } from './dto/decline-lead-voice.dto';
 import { LeadVoiceBookingService } from './lead-voice-booking.service';
 
@@ -54,6 +55,19 @@ export class LeadVoiceInternalController {
       sessionId,
       flowId: body.flowId,
       reason: body.reason,
+    });
+  }
+
+  @Post('sessions/:sessionId/continue-whatsapp')
+  async continueOnWhatsapp(
+    @Headers('x-internal-key') key: string | string[] | undefined,
+    @Param('sessionId') sessionId: string,
+    @Body() body: ContinueLeadVoiceDto,
+  ): Promise<{ readonly success: boolean; readonly message: string }> {
+    this.assertInternalKey(key);
+    return this.bookingService.executeContinueOnWhatsapp({
+      sessionId,
+      flowId: body.flowId,
     });
   }
 

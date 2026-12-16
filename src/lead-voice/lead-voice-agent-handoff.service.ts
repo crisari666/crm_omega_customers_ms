@@ -15,13 +15,17 @@ import {
 import { buildLeadAgentSessionReset } from '../lead-conversation/utils/build-lead-agent-session-reset.util';
 import { MetaLeadFormQualificationScheduler } from '../meta-lead-forms/meta-lead-form-qualification.scheduler';
 import type { LeadVoiceHandoffOutcome } from './types/lead-voice-handoff-outcome.type';
+import type { LeadVoiceHandoffReason } from './types/lead-voice-handoff-reason.type';
 import { resolveDialablePhoneDigits } from './utils/resolve-dialable-phone-digits.util';
 
-const HANDOFF_NOTE = 'Sin respuesta en las llamadas de voz: la conversación continúa por WhatsApp con la IA.';
+const HANDOFF_NOTES: Readonly<Record<LeadVoiceHandoffReason, string>> = {
+  ladder_exhausted: 'Sin respuesta en las llamadas de voz: la conversación continúa por WhatsApp con la IA.',
+  whatsapp_request: 'El lead pidió continuar por WhatsApp: la conversación sigue con la IA.',
+};
 
 /**
- * When every voice re-dial failed, moves the lead to the V2 WhatsApp AI conversation: the session
- * becomes a clean V2 one (transcript kept) and the V2 welcome template is scheduled.
+ * Moves a voice lead to the V2 WhatsApp AI conversation: the session becomes a clean V2 one
+ * (transcript kept) and the V2 welcome template is scheduled.
  */
 @Injectable()
 export class LeadVoiceAgentHandoffService {
@@ -42,19 +46,25 @@ export class LeadVoiceAgentHandoffService {
   ) {}
 
   /** Best effort and idempotent per lead: never throws, `not_applicable` means "abandon as before". */
-  async executeHandoff(sessionId: Types.ObjectId): Promise<LeadVoiceHandoffOutcome> {
+  async executeHandoff(
+    sessionId: Types.ObjectId,
+    reason: LeadVoiceHandoffReason = 'ladder_exhausted',
+  ): Promise<LeadVoiceHandoffOutcome> {
     try {
-      return await this.handoff(sessionId);
+      return await this.handoff(sessionId, reason);
     } catch (err: unknown) {
       this.logger.warn(`Voice hand-off failed sessionId=${String(sessionId)}: ${String(err)}`);
       return 'not_applicable';
     }
   }
 
-  private async handoff(sessionId: Types.ObjectId): Promise<LeadVoiceHandoffOutcome> {
+  private async handoff(
+    sessionId: Types.ObjectId,
+    reason: LeadVoiceHandoffReason,
+  ): Promise<LeadVoiceHandoffOutcome> {
     const settings = await this.assistantSettings.executeGetOrCreate();
     if (!settings.enabled || settings.welcomeTemplate == null) return 'not_applicable';
-    if (!settings.voiceRetryPolicy.fallbackToAgent) return 'not_applicable';
+    if (reason !== 'whatsapp_request' && !settings.voiceRetryPolicy.fallbackToAgent) return 'not_applicable';
     const session = await this.sessionModel.findById(sessionId).lean().exec();
     if (session == null || session.flowVersion !== 'voice') return 'not_applicable';
     const customer = await this.customerModel
@@ -75,8 +85,10 @@ export class LeadVoiceAgentHandoffService {
       forceSend: true,
       ...(session.formId ? { formId: session.formId } : {}),
     });
-    await this.convertSessionToAgentFlow(session._id, session.formId);
-    this.logger.log(`Voice lead handed off to the V2 agent sessionId=${String(sessionId)} leadgenId=${leadgenId}`);
+    await this.convertSessionToAgentFlow(session._id, reason, session.formId);
+    this.logger.log(
+      `Voice lead handed off to the V2 agent sessionId=${String(sessionId)} leadgenId=${leadgenId} reason=${reason}`,
+    );
     return 'handed_off';
   }
 
@@ -90,7 +102,11 @@ export class LeadVoiceAgentHandoffService {
     return campaign != null && campaign.qualificationOutboundSentAt == null;
   }
 
-  private async convertSessionToAgentFlow(sessionId: Types.ObjectId, formId?: string): Promise<void> {
+  private async convertSessionToAgentFlow(
+    sessionId: Types.ObjectId,
+    reason: LeadVoiceHandoffReason,
+    formId?: string,
+  ): Promise<void> {
     const lastInbound = await this.messageModel
       .findOne({ sessionId, direction: 'inbound' })
       .sort({ _id: -1 })
@@ -114,7 +130,7 @@ export class LeadVoiceAgentHandoffService {
       customerId: session.customerId,
       direction: 'outbound',
       kind: 'text',
-      body: HANDOFF_NOTE,
+      body: HANDOFF_NOTES[reason],
       delivered: true,
       timestamp: new Date(),
     });

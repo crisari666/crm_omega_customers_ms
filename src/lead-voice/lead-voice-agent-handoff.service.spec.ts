@@ -83,8 +83,17 @@ describe('LeadVoiceAgentHandoffService', () => {
 
   it('does nothing when the policy turns the fallback off', async () => {
     settings = { ...settings, voiceRetryPolicy: { fallbackToAgent: false } };
-    expect(await service.executeHandoff(sessionId)).toBe('not_applicable');
+    expect(await service.executeHandoff(sessionId, 'ladder_exhausted')).toBe('not_applicable');
     expect(scheduler.executeSchedule).not.toHaveBeenCalled();
+  });
+
+  it('hands off a WhatsApp request even when fallbackToAgent is off', async () => {
+    settings = { ...settings, voiceRetryPolicy: { fallbackToAgent: false } };
+    expect(await service.executeHandoff(sessionId, 'whatsapp_request')).toBe('handed_off');
+    expect(scheduler.executeSchedule).toHaveBeenCalled();
+    expect(messageModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.stringContaining('WhatsApp') }),
+    );
   });
 
   it('does nothing when the assistant is disabled or has no welcome template', async () => {

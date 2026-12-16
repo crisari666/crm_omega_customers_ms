@@ -8,6 +8,7 @@ export const LEAD_VOICE_DECLINE_PATTERN = 'customers.lead_voice.decline.v1' as c
 export const LEAD_VOICE_LIST_SLOTS_PATTERN = 'customers.lead_voice.list_slots.v1' as const;
 export const LEAD_VOICE_SET_MOTIVATION_PATTERN = 'customers.lead_voice.set_motivation.v1' as const;
 export const LEAD_VOICE_SET_PAYMENT_PATTERN = 'customers.lead_voice.set_payment_method.v1' as const;
+export const LEAD_VOICE_CONTINUE_WHATSAPP_PATTERN = 'customers.lead_voice.continue_whatsapp.v1' as const;
 /** First prompt line carrying the spoken greeting; crm_voice_agent extracts and strips it. */
 export const LEAD_VOICE_GREETING_MARKER = 'SALUDO_INICIAL:' as const;
 /** Delay before re-trying a dial that found every Twilio voice number busy. */

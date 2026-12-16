@@ -30,7 +30,9 @@ import {
   type LeadVoicePaymentMethod,
 } from './constants/lead-voice.constants';
 import { VOICE_CALL_SLOT_OPTIONS } from './constants/lead-voice-slots.constants';
+import { LeadVoiceAgentHandoffService } from './lead-voice-agent-handoff.service';
 import { LeadVoiceBookingNotifierService } from './lead-voice-booking-notifier.service';
+import { LeadVoiceOutboundScheduler } from './lead-voice-outbound.scheduler';
 import { LeadVoiceSessionService } from './lead-voice-session.service';
 import {
   formatAdvisorConfirmAsk,
@@ -40,6 +42,7 @@ import {
   formatAdvisorDisplayName,
   formatBookedAdvisorSpeakMessage,
 } from './utils/format-booked-advisor-speak-message.util';
+import { formatContinueWhatsappSpeakMessage } from './utils/format-continue-whatsapp-speak-message.util';
 import { formatSpeakableCallSlot } from './utils/format-speakable-call-slot.util';
 import { isVoicePeriodOpenToday } from './utils/is-voice-period-open-today.util';
 import { parsePreferredClockMinutes } from './utils/parse-preferred-clock-minutes.util';
@@ -74,6 +77,8 @@ export class LeadVoiceBookingService {
     private readonly callSlots: LeadCallSlotService,
     private readonly voiceSessionService: LeadVoiceSessionService,
     private readonly bookingNotifier: LeadVoiceBookingNotifierService,
+    private readonly outboundScheduler: LeadVoiceOutboundScheduler,
+    private readonly handoffService: LeadVoiceAgentHandoffService,
   ) {}
 
   async executeListSlots(
@@ -432,6 +437,34 @@ export class LeadVoiceBookingService {
       timestamp: new Date(),
     });
     return { success: true, message: 'Interés declinado' };
+  }
+
+  /** Lead asked to continue on WhatsApp: cancel pending re-dials and hand the session to V2. */
+  async executeContinueOnWhatsapp(input: {
+    readonly sessionId: string;
+    readonly flowId: string;
+  }): Promise<{ readonly success: boolean; readonly message: string }> {
+    try {
+      const session = await this.findVoiceSession(input.sessionId);
+      const outcome = await this.handoffService.executeHandoff(session._id, 'whatsapp_request');
+      if (outcome !== 'handed_off') {
+        return {
+          success: false,
+          message:
+            'No se pudo enviar WhatsApp ahora. Dile al lead que un asesor le escribirá. No digas que WhatsApp es imposible.',
+        };
+      }
+      await this.outboundScheduler.executeCancelBySessionId(input.sessionId);
+      return { success: true, message: formatContinueWhatsappSpeakMessage() };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`continueOnWhatsapp failed sessionId=${input.sessionId}: ${message}`);
+      return {
+        success: false,
+        message:
+          'No se pudo enviar WhatsApp ahora. Dile al lead que un asesor le escribirá. No digas que WhatsApp es imposible.',
+      };
+    }
   }
 
   async collectFreeSlots(customerId: Types.ObjectId): Promise<Date[]> {
