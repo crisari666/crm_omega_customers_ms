@@ -25,6 +25,7 @@ Assign may set `assignedTo` while lifecycle stays `lead` until convert.
 - `GET admin/customer/leads` — filters: `lifecycleStatus`, `source`, `formId` (Meta Graph form id via `meta_lead_campaigns.formId`/`graphFormId`), `assignedTo`, `search`, `from`, `to`, `page`, `limit`. Default filter = leads **and** converted customers with `leadSources`, plus legacy prospect heuristics. Use `lifecycleStatus=lead|customer` to narrow.
 - List items may include `metaFormId` / `metaFormName` enriched from the linked campaign.
 - `POST admin/customer/leads/:id/convert` — body `{ assignToUserId? }` → `lifecycleStatus=customer`, `isProspect=false`, optional assign.
+- Assignee on a lead row is `customer.assignedTo`. Inbox edits it with existing `PATCH admin/customer/:customerId/assignee` `{ assignedTo }` (empty string unassigns). This does **not** move a pending AI call; reassign that from the lead-calls agenda.
 
 **Routing:** `CustomerLeadsAdminController` must load before `CustomerAdminController` (static `leads` vs `:customerId`).
 
@@ -32,6 +33,6 @@ Assign may set `assignedTo` while lifecycle stays `lead` until convert.
 
 ## Admin UI
 
-`crm_lots_agents` → `/dashboard/leads` (menu Leads → Bandeja). Form picker filter (registered Meta forms). Table + detail strip show `metaFormName` when present. Reuses `CustomerDetailDialogCP` + lead summary strip; convert CTA with optional ventor assign. Convert CTA is hidden when `assignedTo` is set (or when already promoted).
+`crm_lots_agents` → `/dashboard/leads` (menu Leads → Bandeja). Form picker filter (registered Meta forms). Table + detail strip show `metaFormName` when present. **Asesor** column (and the lead summary strip) is click-to-edit: popover picker writes `assignedTo` via `PATCH admin/customer/:id/assignee`. Picker lists enabled `physical` or `assignAdvanceLeads` users, plus the current assignee. Reuses `CustomerDetailDialogCP` + lead summary strip; convert CTA with optional ventor assign. Convert CTA is hidden when `assignedTo` is set (or when already promoted).
 
 **Conversación IA:** opens the shared lead-conversation chat drawer on the leads page (no bare redirect). List rows may include `scheduledCall` (next pending call); shown as a strip in the drawer header.
