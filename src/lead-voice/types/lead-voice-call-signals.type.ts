@@ -13,4 +13,6 @@ export type LeadVoiceCallSignals = {
   readonly steps: Readonly<Record<LeadVoiceFlowStepKey, LeadVoiceFlowStepSignal>>;
   readonly declined: boolean;
   readonly hostile: boolean;
+  /** Lead asked for WhatsApp or said they cannot talk on the call. */
+  readonly whatsappRequested: boolean;
 };

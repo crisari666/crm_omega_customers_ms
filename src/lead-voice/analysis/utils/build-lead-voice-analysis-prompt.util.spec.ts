@@ -10,5 +10,6 @@ describe('buildLeadVoiceAnalysisPrompt', () => {
     expect(actual.user).toContain('Agente: Hola, habla Verónica');
     expect(actual.user).toContain('Lead: ¿Aló?');
     expect(actual.user.toLowerCase()).toContain('json');
+    expect(actual.system).toContain('whatsappRequested');
   });
 });

@@ -5,9 +5,12 @@ import {
   LeadConversationMessage,
   LeadConversationMessageDocument,
 } from '../../lead-conversation/schemas/lead-conversation-message.schema';
+import { LeadVoiceAgentHandoffService } from '../lead-voice-agent-handoff.service';
+import { LeadVoiceOutboundScheduler } from '../lead-voice-outbound.scheduler';
 import { LeadVoiceCall, LeadVoiceCallDocument } from '../schemas/lead-voice-call.schema';
 import type { LeadVoiceCallAnalysis } from '../types/lead-voice-call-analysis.type';
 import type { LeadVoiceCallSignals } from '../types/lead-voice-call-signals.type';
+import type { LeadVoiceCallStatus } from '../types/lead-voice-call-status.type';
 import { LeadVoiceAnalysisLlmService } from './lead-voice-analysis-llm.service';
 import { LeadVoiceBadConnectionService } from './lead-voice-bad-connection.service';
 import type { LeadVoiceTranscriptLine } from './utils/build-lead-voice-analysis-prompt.util';
@@ -38,6 +41,8 @@ export class LeadVoiceCallAnalysisService {
     private readonly messageModel: Model<LeadConversationMessageDocument>,
     private readonly llmService: LeadVoiceAnalysisLlmService,
     private readonly badConnectionService: LeadVoiceBadConnectionService,
+    private readonly handoffService: LeadVoiceAgentHandoffService,
+    private readonly outboundScheduler: LeadVoiceOutboundScheduler,
   ) {}
 
   /** Analyzes one call. Never throws; returns null when there was nothing to analyze or the LLM failed. */
@@ -69,11 +74,11 @@ export class LeadVoiceCallAnalysisService {
     });
     await this.saveAnalysis(input.callId, analysis);
     if (input.source === 'pipeline') {
-      await this.badConnectionService.executeReact({
+      await this.reactAfterAnalysis({
         callId: input.callId,
         sessionId: call.sessionId,
         callStatus: call.status,
-        connection: analysis.connection,
+        analysis,
       });
     }
     return analysis;
@@ -114,6 +119,7 @@ export class LeadVoiceCallAnalysisService {
       leadChoice: signals.leadChoice,
       declined: signals.declined || input.isDeclined,
       hostile: signals.hostile,
+      whatsappRequested: signals.whatsappRequested,
       analyzedAt: new Date().toISOString(),
       model: input.model,
     };
@@ -129,6 +135,28 @@ export class LeadVoiceCallAnalysisService {
         },
       )
       .exec();
+  }
+
+  /** WhatsApp requests skip the bad-connection redial; otherwise keep the current connection reaction. */
+  private async reactAfterAnalysis(input: {
+    readonly callId: Types.ObjectId;
+    readonly sessionId: Types.ObjectId;
+    readonly callStatus: LeadVoiceCallStatus;
+    readonly analysis: LeadVoiceCallAnalysis;
+  }): Promise<void> {
+    if (input.analysis.whatsappRequested) {
+      const outcome = await this.handoffService.executeHandoff(input.sessionId, 'whatsapp_request');
+      if (outcome === 'handed_off') {
+        await this.outboundScheduler.executeCancelBySessionId(String(input.sessionId));
+      }
+      return;
+    }
+    await this.badConnectionService.executeReact({
+      callId: input.callId,
+      sessionId: input.sessionId,
+      callStatus: input.callStatus,
+      connection: input.analysis.connection,
+    });
   }
 
   /** Stores the failure; an unreadable live call is treated as healthy so the ladder restarts as before. */

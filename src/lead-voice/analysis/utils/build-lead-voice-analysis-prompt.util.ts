@@ -19,9 +19,10 @@ const SYSTEM_PROMPT = [
   '- steps: objeto con las claves choice, motivation, payment, period, preferredTime, booked. Cada una con asked (el agente hizo esa pregunta) y answered (el lead la respondió con un dato válido).',
   '- declined: true solo si el lead rechazó explícitamente ("no me interesa", "no quiero").',
   '- hostile: true si el lead fue grosero o molesto.',
+  '- whatsappRequested: true si el lead pidió recibir la información por WhatsApp, dijo que no puede hablar ahora o no logra seguir la llamada.',
   'No inventes datos: si algo no aparece en la transcripción, usa false, "none" o lista vacía.',
   'EXAMPLE JSON OUTPUT:',
-  '{"connection":"good","connectionReason":"El lead respondió con normalidad.","projectQuestions":["¿Cuánto cuesta el lote más pequeño?"],"leadChoice":"info","steps":{"choice":{"asked":true,"answered":true},"motivation":{"asked":true,"answered":true},"payment":{"asked":true,"answered":false},"period":{"asked":false,"answered":false},"preferredTime":{"asked":false,"answered":false},"booked":{"asked":false,"answered":false}},"declined":false,"hostile":false}',
+  '{"connection":"good","connectionReason":"El lead respondió con normalidad.","projectQuestions":["¿Cuánto cuesta el lote más pequeño?"],"leadChoice":"info","steps":{"choice":{"asked":true,"answered":true},"motivation":{"asked":true,"answered":true},"payment":{"asked":true,"answered":false},"period":{"asked":false,"answered":false},"preferredTime":{"asked":false,"answered":false},"booked":{"asked":false,"answered":false}},"declined":false,"hostile":false,"whatsappRequested":false}',
 ].join('\n');
 
 const toSpeaker = (direction: LeadVoiceTranscriptLine['direction']): string =>

@@ -68,5 +68,6 @@ export function parseLeadVoiceCallSignals(raw: string): LeadVoiceCallSignals | n
     steps,
     declined: json.declined === true,
     hostile: json.hostile === true,
+    whatsappRequested: json.whatsappRequested === true,
   };
 }

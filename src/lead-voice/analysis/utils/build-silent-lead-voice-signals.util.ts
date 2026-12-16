@@ -19,5 +19,6 @@ export function buildSilentLeadVoiceSignals(): LeadVoiceCallSignals {
     steps,
     declined: false,
     hostile: false,
+    whatsappRequested: false,
   };
 }

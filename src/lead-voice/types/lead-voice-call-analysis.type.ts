@@ -10,6 +10,7 @@ export type LeadVoiceCallAnalysis = LeadVoiceCallKpis & {
   readonly leadChoice: LeadVoiceLeadChoice;
   readonly declined: boolean;
   readonly hostile: boolean;
+  readonly whatsappRequested: boolean;
   readonly analyzedAt: string;
   /** `none` when the call had no lead speech and the LLM was skipped. */
   readonly model: string;

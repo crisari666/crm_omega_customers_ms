@@ -20,6 +20,8 @@ describe('LeadVoiceCallAnalysisService', () => {
   let messageModel: { find: jest.Mock };
   let llmService: { executeExtractSignals: jest.Mock };
   let badConnection: { executeReact: jest.Mock };
+  let handoff: { executeHandoff: jest.Mock };
+  let outboundScheduler: { executeCancelBySessionId: jest.Mock };
   let service: LeadVoiceCallAnalysisService;
 
   beforeEach(() => {
@@ -40,11 +42,15 @@ describe('LeadVoiceCallAnalysisService', () => {
       }),
     };
     badConnection = { executeReact: jest.fn().mockResolvedValue('reset') };
+    handoff = { executeHandoff: jest.fn().mockResolvedValue('handed_off') };
+    outboundScheduler = { executeCancelBySessionId: jest.fn().mockResolvedValue(undefined) };
     service = new LeadVoiceCallAnalysisService(
       callModel as never,
       messageModel as never,
       llmService as never,
       badConnection as never,
+      handoff as never,
+      outboundScheduler as never,
     );
   });
 
@@ -95,5 +101,45 @@ describe('LeadVoiceCallAnalysisService', () => {
     const actual = await service.executeAnalyzeCall({ callId, source: 'manual' });
     expect(actual?.steps.find((step) => step.key === 'booked')?.answered).toBe(true);
     expect(actual?.interestLevel).toBe('high');
+  });
+
+  it('hands off and skips the re-dial when the lead asked for WhatsApp', async () => {
+    llmService.executeExtractSignals.mockResolvedValue({
+      model: 'deepseek-chat',
+      signals: {
+        ...buildSilentLeadVoiceSignals(),
+        connection: 'good',
+        whatsappRequested: true,
+      },
+    });
+    const actual = await service.executeAnalyzeCall({ callId, source: 'pipeline' });
+    expect(actual?.whatsappRequested).toBe(true);
+    expect(handoff.executeHandoff).toHaveBeenCalledWith(sessionId, 'whatsapp_request');
+    expect(outboundScheduler.executeCancelBySessionId).toHaveBeenCalledWith(String(sessionId));
+    expect(badConnection.executeReact).not.toHaveBeenCalled();
+  });
+
+  it('does not hand off a WhatsApp request on a manual analysis', async () => {
+    llmService.executeExtractSignals.mockResolvedValue({
+      model: 'deepseek-chat',
+      signals: {
+        ...buildSilentLeadVoiceSignals(),
+        connection: 'good',
+        whatsappRequested: true,
+      },
+    });
+    await service.executeAnalyzeCall({ callId, source: 'manual' });
+    expect(handoff.executeHandoff).not.toHaveBeenCalled();
+    expect(badConnection.executeReact).not.toHaveBeenCalled();
+  });
+
+  it('still re-dials a poor connection when WhatsApp was not requested', async () => {
+    llmService.executeExtractSignals.mockResolvedValue({
+      model: 'deepseek-chat',
+      signals: { ...buildSilentLeadVoiceSignals(), connection: 'poor', whatsappRequested: false },
+    });
+    await service.executeAnalyzeCall({ callId, source: 'pipeline' });
+    expect(handoff.executeHandoff).not.toHaveBeenCalled();
+    expect(badConnection.executeReact).toHaveBeenCalledWith(expect.objectContaining({ connection: 'poor' }));
   });
 });
