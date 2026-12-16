@@ -1,12 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { Customer, CustomerDocument } from './schemas/customer.schema';
+import type { OfficeUserDisplayName } from './types/office-user-display-name.type';
 import {
   VentorAssignmentCandidate,
   VentorLoadBalancePickResult,
 } from './types/ventor-assignment-candidate.type';
+
+const USERS_BY_IDS_MAX = 200;
 
 /**
  * Load-balances {@link Customer} assignment across physical ventors from omega_office_back.
@@ -201,8 +204,91 @@ export class CustomerVentorAssignmentService {
     return this.executeFetchInternalVentors('advance-leads-candidates');
   }
 
+  /**
+   * Display names for office users by id, including assignees outside the advance-leads pool.
+   */
+  async executeFindUsersByIds(
+    userIds: readonly string[],
+  ): Promise<OfficeUserDisplayName[]> {
+    const uniqueIds = [
+      ...new Set(
+        userIds
+          .map((id) => id.trim())
+          .filter((id) => id.length > 0 && Types.ObjectId.isValid(id)),
+      ),
+    ];
+    if (uniqueIds.length === 0) {
+      return [];
+    }
+    const credentials = this.resolveOfficeInternalCredentials();
+    if (credentials == null) {
+      return [];
+    }
+    const chunks = this.chunkUserIds(uniqueIds, USERS_BY_IDS_MAX);
+    const users: OfficeUserDisplayName[] = [];
+    for (const chunk of chunks) {
+      const rows = await this.executeFetchUsersByIdsChunk(credentials, chunk);
+      users.push(...rows);
+    }
+    return users;
+  }
+
   private async executeFetchPhysicalVentors(): Promise<VentorAssignmentCandidate[]> {
     return this.executeFetchInternalVentors('physical-assignment-candidates');
+  }
+
+  private chunkUserIds(
+    userIds: readonly string[],
+    size: number,
+  ): string[][] {
+    const chunks: string[][] = [];
+    for (let index = 0; index < userIds.length; index += size) {
+      chunks.push(userIds.slice(index, index + size));
+    }
+    return chunks;
+  }
+
+  private async executeFetchUsersByIdsChunk(
+    credentials: { readonly normalizedBase: string; readonly apiKey: string },
+    userIds: readonly string[],
+  ): Promise<OfficeUserDisplayName[]> {
+    const url = `${credentials.normalizedBase}internal/users/by-ids`;
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Internal-Key': credentials.apiKey,
+        },
+        body: JSON.stringify({ userIds }),
+      });
+      if (!response.ok) {
+        this.logger.warn(`User display-name fetch HTTP ${response.status}`);
+        return [];
+      }
+      const data = (await response.json()) as { users?: OfficeUserDisplayName[] };
+      const rows = Array.isArray(data.users) ? data.users : [];
+      return rows
+        .map((row) => this.mapOfficeUserDisplayName(row))
+        .filter((row): row is OfficeUserDisplayName => row != null);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`User display-name fetch failed: ${message}`);
+      return [];
+    }
+  }
+
+  private mapOfficeUserDisplayName(
+    row: OfficeUserDisplayName | undefined,
+  ): OfficeUserDisplayName | null {
+    if (row == null || typeof row.id !== 'string' || row.id.length === 0) {
+      return null;
+    }
+    return {
+      id: row.id,
+      name: typeof row.name === 'string' ? row.name : '',
+      lastName: typeof row.lastName === 'string' ? row.lastName : '',
+    };
   }
 
   private async executeFetchInternalVentors(pathSegment: string): Promise<VentorAssignmentCandidate[]> {
