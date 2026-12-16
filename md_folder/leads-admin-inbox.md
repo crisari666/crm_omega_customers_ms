@@ -35,4 +35,4 @@ Assign may set `assignedTo` while lifecycle stays `lead` until convert.
 
 `crm_lots_agents` → `/dashboard/leads` (menu Leads → Bandeja). Form picker filter (registered Meta forms). Table + detail strip show `metaFormName` when present. **Asesor** column (and the lead summary strip) is click-to-edit: popover picker writes `assignedTo` via `PATCH admin/customer/:id/assignee`. Picker lists enabled `physical` or `assignAdvanceLeads` users, plus the current assignee. Reuses `CustomerDetailDialogCP` + lead summary strip; convert CTA with optional ventor assign. Convert CTA is hidden when `assignedTo` is set (or when already promoted).
 
-**Conversación IA:** opens the shared lead-conversation chat drawer on the leads page (no bare redirect). List rows may include `scheduledCall` (next pending call); shown as a strip in the drawer header.
+**Conversación IA:** opens the shared lead-conversation chat drawer on the leads page (no bare redirect). List rows may include `scheduledCall` (next pending call); shown as a strip in the drawer header. `scheduledCall.ventorName` is the office user display name for the call `userId` (`POST internal/users/by-ids`), not the raw id.

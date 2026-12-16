@@ -66,8 +66,8 @@ UI: crm_lots_agents `/dashboard/lead-conversations` (`src/features/lead-conversa
 
 ### Lead calls agenda (`lead-call-schedule-admin.controller.ts`)
 Prefix `/admin/customer/lead-calls/agenda` (`/agenda` avoids the `:customerId` clash).
-- `GET ?from&to(YYYY-MM-DD Bogota, ≤31 days)&userId&status` → `[{eventId, scheduledAt, status, source, userId, ventorName, customerId, customerName, phone, sessionId?, score?, maxScore, priority?, projectTitle?, note?}]` (all `eventType:'call'`).
-- `GET /ventors` → `[{id, name}]` (assignAdvanceLeads pool).
+- `GET ?from&to(YYYY-MM-DD Bogota, ≤31 days)&userId&status` → `[{eventId, scheduledAt, status, source, userId, ventorName, customerId, customerName, phone, sessionId?, score?, maxScore, priority?, projectTitle?, note?}]` (all `eventType:'call'`). `ventorName` is resolved from office_back `POST internal/users/by-ids` by event `userId` (any existing user, including Meta/physical assignees outside the advance pool). Missing users leave `ventorName` empty.
+- `GET /ventors` → `[{id, name}]` (assignAdvanceLeads pool; reassignment picker only).
 - `PATCH /:eventId/reassign` `{userId?}` → pending only; target must be in the pool and free at that slot (omit = least-loaded free user); 409 otherwise. Moves customer `assignedTo` + session `assignedVentorId`.
 - `PATCH /:eventId/reschedule` `{date:YYYY-MM-DD, time:HH:mm, userId?}` → Bogota wall → true UTC; valid 30-min call windows only (no Sundays). Keeps current ventor if free; else `userId` or least-loaded. Syncs session `answers.fechaLlamada` / `horarioLlamada`.
 - `PATCH /:eventId/status` `{status: done|cancelled}`.
