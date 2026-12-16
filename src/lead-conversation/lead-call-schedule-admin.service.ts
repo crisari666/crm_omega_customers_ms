@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, QueryFilter, Types } from 'mongoose';
 import { CustomerVentorAssignmentService } from '../customer/customer-ventor-assignment.service';
 import { Customer, CustomerDocument } from '../customer/schemas/customer.schema';
+import { formatOfficeUserDisplayName } from '../customer/utils/format-office-user-display-name.util';
 import {
   VentorScheduleEvent,
   VentorScheduleEventDocument,
@@ -83,12 +84,11 @@ export class LeadCallScheduleAdminService {
       ...(query.status ? { status: query.status } : {}),
     };
     const events = await this.eventModel.find(filter).sort({ scheduledAt: 1 }).lean<CallEventRow[]>().exec();
-    const [contacts, sessions, ventors] = await Promise.all([
+    const [contacts, sessions, ventorNames] = await Promise.all([
       this.findContacts(events),
       this.findSessions(events),
-      this.listVentors(),
+      this.findVentorNames(events.map((event) => event.userId)),
     ]);
-    const ventorNames = new Map(ventors.map((ventor) => [ventor.id, ventor.name]));
     return events.map((event) =>
       toItem(event, contacts.get(String(event.customerId)), sessionOf(sessions, event), ventorNames.get(event.userId)),
     );
@@ -260,13 +260,27 @@ export class LeadCallScheduleAdminService {
   private async findItem(eventId: Types.ObjectId): Promise<LeadCallAdminItem> {
     const event = await this.eventModel.findById(eventId).lean<CallEventRow>().exec();
     if (!event) throw new NotFoundException('Llamada no encontrada');
-    const [contacts, sessions, ventors] = await Promise.all([
+    const [contacts, sessions, ventorNames] = await Promise.all([
       this.findContacts([event]),
       this.findSessions([event]),
-      this.listVentors(),
+      this.findVentorNames([event.userId]),
     ]);
-    const ventorName = ventors.find((ventor) => ventor.id === event.userId)?.name;
-    return toItem(event, contacts.get(String(event.customerId)), sessionOf(sessions, event), ventorName);
+    return toItem(
+      event,
+      contacts.get(String(event.customerId)),
+      sessionOf(sessions, event),
+      ventorNames.get(event.userId),
+    );
+  }
+
+  /** Resolves advisor display names by office user id, independent of the reassignment pool. */
+  private async findVentorNames(userIds: readonly string[]): Promise<Map<string, string>> {
+    const users = await this.ventorAssignment.executeFindUsersByIds(userIds);
+    return new Map(
+      users
+        .map((user) => [user.id, formatOfficeUserDisplayName(user)] as const)
+        .filter((entry) => entry[1].length > 0),
+    );
   }
 
   private async findContacts(events: readonly CallEventRow[]): Promise<Map<string, CustomerContact>> {

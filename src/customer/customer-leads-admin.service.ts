@@ -15,6 +15,8 @@ import {
 import { MAX_SCORE, MAX_SCORE_V2 } from '../lead-conversation/constants/lead-conversation.constants';
 import { LeadVoiceSessionService } from '../lead-voice/lead-voice-session.service';
 import { CustomerService } from './customer.service';
+import { CustomerVentorAssignmentService } from './customer-ventor-assignment.service';
+import { formatOfficeUserDisplayName } from './utils/format-office-user-display-name.util';
 import type { ConvertAdminLeadDto } from './dto/convert-admin-lead.dto';
 import type { ListAdminLeadsQueryDto } from './dto/list-admin-leads.query.dto';
 import {
@@ -114,6 +116,7 @@ export class CustomerLeadsAdminService {
     @InjectModel(MetaLeadCampaign.name)
     private readonly metaLeadCampaignModel: Model<MetaLeadCampaignDocument>,
     private readonly customerService: CustomerService,
+    private readonly ventorAssignment: CustomerVentorAssignmentService,
     private readonly leadVoiceSessionService: LeadVoiceSessionService,
     @Inject(forwardRef(() => LeadConversationAdminService))
     private readonly leadConversationAdminService: LeadConversationAdminService,
@@ -462,17 +465,27 @@ export class CustomerLeadsAdminService {
       .sort({ scheduledAt: 1 })
       .lean<ScheduleLean[]>()
       .exec();
+    const userIds = rows
+      .map((row) => row.userId?.trim() ?? '')
+      .filter((userId) => userId.length > 0);
+    const users = await this.ventorAssignment.executeFindUsersByIds(userIds);
+    const ventorNames = new Map(
+      users
+        .map((user) => [user.id, formatOfficeUserDisplayName(user)] as const)
+        .filter((entry) => entry[1].length > 0),
+    );
     const map = new Map<string, AdminLeadScheduledCall>();
     for (const row of rows) {
       const key = String(row.customerId);
       if (map.has(key)) {
         continue;
       }
+      const ventorName = ventorNames.get(row.userId?.trim() ?? '');
       map.set(key, {
         eventId: String(row._id),
         scheduledAt: toIso(row.scheduledAt),
         status: row.status,
-        ...(row.userId?.trim() ? { ventorName: row.userId.trim() } : {}),
+        ...(ventorName ? { ventorName } : {}),
         ...(row.note?.trim() ? { note: row.note.trim() } : {}),
       });
     }

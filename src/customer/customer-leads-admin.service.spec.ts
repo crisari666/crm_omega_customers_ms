@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { CustomerLeadsAdminService } from './customer-leads-admin.service';
 import { CustomerService } from './customer.service';
+import { CustomerVentorAssignmentService } from './customer-ventor-assignment.service';
 
 const buildChain = <T>(value: T) => ({
   sort: jest.fn().mockReturnThis(),
@@ -23,6 +24,7 @@ describe('CustomerLeadsAdminService', () => {
   const mockScheduleModel = { find: jest.fn() };
   const mockMetaLeadCampaignModel = { find: jest.fn() };
   const mockCustomerService = { assignCustomerAssignee: jest.fn() };
+  const mockVentorAssignment = { executeFindUsersByIds: jest.fn() };
   const mockLeadVoiceSessionService = {
     executeAdoptOrCreateVoiceSession: jest.fn(),
   };
@@ -38,12 +40,14 @@ describe('CustomerLeadsAdminService', () => {
     mockSessionModel.find.mockReturnValue(buildChain([]));
     mockScheduleModel.find.mockReturnValue(buildChain([]));
     mockMetaLeadCampaignModel.find.mockReturnValue(buildChain([]));
+    mockVentorAssignment.executeFindUsersByIds.mockResolvedValue([]);
     service = new CustomerLeadsAdminService(
       mockCustomerModel as never,
       mockSessionModel as never,
       mockScheduleModel as never,
       mockMetaLeadCampaignModel as never,
       mockCustomerService as unknown as CustomerService,
+      mockVentorAssignment as unknown as CustomerVentorAssignmentService,
       mockLeadVoiceSessionService as never,
       mockLeadConversationAdminService as never,
     );
@@ -163,12 +167,16 @@ describe('CustomerLeadsAdminService', () => {
         },
       ]),
     );
+    mockVentorAssignment.executeFindUsersByIds.mockResolvedValue([
+      { id: 'ventor-1', name: 'Laura', lastName: 'Gómez' },
+    ]);
     const actual = await service.listLeads({ page: 0, limit: 50 });
+    expect(mockVentorAssignment.executeFindUsersByIds).toHaveBeenCalledWith(['ventor-1']);
     expect(actual.items[0].scheduledCall).toEqual({
       eventId: String(eventId),
       scheduledAt: scheduledAt.toISOString(),
       status: 'pending',
-      ventorName: 'ventor-1',
+      ventorName: 'Laura Gómez',
       note: 'Call back',
     });
   });

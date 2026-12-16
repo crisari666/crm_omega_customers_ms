@@ -30,7 +30,10 @@ describe('LeadCallScheduleAdminService', () => {
   const mockEventModel = { findOne: jest.fn(), findById: jest.fn(), updateOne: jest.fn(), find: jest.fn() };
   const mockCustomerModel = { find: jest.fn() };
   const mockSessionModel = { find: jest.fn() };
-  const mockAssignment = { executeFetchAdvanceLeadVentors: jest.fn() };
+  const mockAssignment = {
+    executeFetchAdvanceLeadVentors: jest.fn(),
+    executeFindUsersByIds: jest.fn(),
+  };
   const mockCallSlots = { findFreeUserIdsAt: jest.fn() };
   const mockLeadCustomer = { assignToVentor: jest.fn() };
   const mockSessionService = { setAssignedVentor: jest.fn(), patchScheduledCallAnswers: jest.fn() };
@@ -46,6 +49,13 @@ describe('LeadCallScheduleAdminService', () => {
     mockAssignment.executeFetchAdvanceLeadVentors.mockResolvedValue([
       { id: 'u2', name: 'Laura', lastName: 'Gómez', phone: '', phoneJob: '', voipPhone: '' },
     ]);
+    mockAssignment.executeFindUsersByIds.mockImplementation(async (userIds: readonly string[]) =>
+      [
+        { id: 'u1', name: 'Pedro', lastName: 'Ruiz' },
+        { id: 'u2', name: 'Laura', lastName: 'Gómez' },
+        { id: 'physical-1', name: 'Carlos', lastName: 'Meta' },
+      ].filter((user) => userIds.includes(user.id)),
+    );
     mockCallSlots.findFreeUserIdsAt.mockResolvedValue(['u2', 'u3']);
     mockSessionService.patchScheduledCallAnswers.mockResolvedValue(undefined);
     service = new LeadCallScheduleAdminService(
@@ -95,6 +105,16 @@ describe('LeadCallScheduleAdminService', () => {
 
   it('Given a range longer than 31 days, When listing, Then it rejects with bad request', async () => {
     await expect(service.listCalls({ from: '2026-01-01', to: '2026-03-01' })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('Given a call whose user is outside the advance pool, When listing, Then ventorName is the office user name', async () => {
+    mockEventModel.find.mockImplementation(() =>
+      buildChain([{ ...pendingEvent, userId: 'physical-1', source: 'lead_conversation' }]),
+    );
+    mockAssignment.executeFetchAdvanceLeadVentors.mockResolvedValue([]);
+    const actual = await service.listCalls({ from: '2026-10-13', to: '2026-10-19' });
+    expect(mockAssignment.executeFindUsersByIds).toHaveBeenCalledWith(['physical-1']);
+    expect(actual[0]).toMatchObject({ userId: 'physical-1', ventorName: 'Carlos Meta' });
   });
 
   describe('rescheduleCall', () => {
