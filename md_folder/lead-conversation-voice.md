@@ -20,7 +20,7 @@ Voice-only Meta form strategy: after ingest, dial the lead with `crm_voice_agent
 
 ## Script order
 
-Warm, one beat at a time. Lead-voice speak speed `1.0`. Think model override: OpenAI **`gpt-4o-mini`** `temperature: 0.5` (recruiting keeps `config_lotes.json` think-fast).
+Warm, one beat at a time. Lead-voice speak speed `1.0`. Think model override: OpenAI **`gpt-4o-mini`** `temperature: 0.5` (recruiting keeps `config_lotes.json` think-fast). Lead-voice is half-duplex: while Verónica is speaking, caller audio is replaced with mulaw silence and `UserStartedSpeaking` does not clear Twilio playback, so the utterance finishes. Listening resumes on `AgentAudioDone` (or an 8s fallback if that event never arrives). Recruiting keeps barge-in.
 
 1. Greet as **Verónica, asistente comercial**. Mirror *hola/buenas noches*; *“Muy bien, gracias”* only for *¿cómo estás?*. Then Meta interest / project name (quotes stripped for TTS; never “¿sigues interesado?”).
 2. **First decision:** agendar llamada de 15 min con asesor **o** más información del proyecto.
