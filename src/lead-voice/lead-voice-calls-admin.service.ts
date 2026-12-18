@@ -6,10 +6,15 @@ import {
   LeadConversationMessage,
   LeadConversationMessageDocument,
 } from '../lead-conversation/schemas/lead-conversation-message.schema';
+import {
+  LeadConversationSession,
+  LeadConversationSessionDocument,
+} from '../lead-conversation/schemas/lead-conversation-session.schema';
 import { escapeRegex } from '../lead-conversation/utils/escape-regex.util';
 import { LeadVoiceCallAnalysisService } from './analysis/lead-voice-call-analysis.service';
 import { resolveLeadVoiceInterestLevel } from './analysis/utils/resolve-lead-voice-interest-level.util';
 import type { LeadVoiceCallsQueryDto } from './dto/lead-voice-calls-query.dto';
+import { LeadVoiceCallRecordService } from './lead-voice-call-record.service';
 import type { LeadVoiceAnalyzePendingResult } from './types/lead-voice-analyze-pending-result.type';
 import type { LeadVoiceConnectionQuality } from './types/lead-voice-connection-quality.type';
 import type { LeadVoiceInterestLevel } from './types/lead-voice-interest-level.type';
@@ -23,6 +28,7 @@ import type { LeadVoiceCallStatus } from './types/lead-voice-call-status.type';
 import type { LeadVoiceCallTranscript } from './types/lead-voice-call-transcript.type';
 import type { LeadVoiceCallsPage } from './types/lead-voice-calls-page.type';
 import type { LeadVoiceCallsSummary } from './types/lead-voice-calls-summary.type';
+import type { LeadVoiceSessionDrawer } from './types/lead-voice-session-drawer.type';
 import { buildLeadVoiceCallsMatch } from './utils/build-lead-voice-calls-match.util';
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -85,7 +91,10 @@ export class LeadVoiceCallsAdminService {
     private readonly messageModel: Model<LeadConversationMessageDocument>,
     @InjectModel(Customer.name)
     private readonly customerModel: Model<CustomerDocument>,
+    @InjectModel(LeadConversationSession.name)
+    private readonly sessionModel: Model<LeadConversationSessionDocument>,
     private readonly analysisService: LeadVoiceCallAnalysisService,
+    private readonly callRecordService: LeadVoiceCallRecordService,
   ) {}
 
   /** Flat list: one row per call attempt, newest first. */
@@ -262,6 +271,34 @@ export class LeadVoiceCallsAdminService {
     if (exists == null) throw new NotFoundException('Voice call not found');
     await this.analysisService.executeAnalyzeCall({ callId: new Types.ObjectId(callId), source: 'manual' });
     return this.getCallDetail(callId);
+  }
+
+  /**
+   * Identity + latest dial for opening the WhatsApp/VoIP drawer from a lead session
+   * (leads inbox). Does not depend on the audit date range.
+   */
+  async getSessionDrawer(sessionId: string): Promise<LeadVoiceSessionDrawer> {
+    const session = await this.sessionModel
+      .findById(sessionId)
+      .select({ customerId: 1, waId: 1 })
+      .lean()
+      .exec();
+    if (session == null) throw new NotFoundException('Lead session not found');
+    const sessionObjectId = new Types.ObjectId(sessionId);
+    const [labels, latestCallId, whatsappSessions] = await Promise.all([
+      this.findCustomerLabels([session.customerId]),
+      this.callRecordService.findLatestCallId(sessionId),
+      this.findSessionsWithWhatsapp([sessionObjectId]),
+    ]);
+    const label = labels.get(String(session.customerId));
+    const waId = (session.waId ?? '').trim();
+    return {
+      sessionId,
+      latestCallId: latestCallId != null ? String(latestCallId) : null,
+      customerName: label?.name ?? '',
+      phone: label?.phone || waId,
+      hasWhatsappConversation: whatsappSessions.has(sessionId),
+    };
   }
 
   /** One call plus every attempt of the same lead. */

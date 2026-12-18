@@ -8,6 +8,7 @@ import type { LeadVoiceCallGroupsPage } from './types/lead-voice-call-groups-pag
 import type { LeadVoiceCallTranscript } from './types/lead-voice-call-transcript.type';
 import type { LeadVoiceCallsPage } from './types/lead-voice-calls-page.type';
 import type { LeadVoiceCallsSummary } from './types/lead-voice-calls-summary.type';
+import type { LeadVoiceSessionDrawer } from './types/lead-voice-session-drawer.type';
 
 const DEFAULT_ANALYZE_PENDING_LIMIT = 25;
 
@@ -31,6 +32,14 @@ export class LeadVoiceCallsAdminController {
   @Get('summary')
   getSummary(@Query() query: LeadVoiceCallsQueryDto): Promise<LeadVoiceCallsSummary> {
     return this.adminService.getSummary(query);
+  }
+
+  /** Latest dial + identity for a session; used by the leads inbox drawer. */
+  @Get('by-session/:sessionId')
+  getSessionDrawer(
+    @Param('sessionId', ParseHexObjectIdPipe) sessionId: string,
+  ): Promise<LeadVoiceSessionDrawer> {
+    return this.adminService.getSessionDrawer(sessionId);
   }
 
   @Get(':callId')

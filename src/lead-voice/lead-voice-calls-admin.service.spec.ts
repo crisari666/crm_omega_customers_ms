@@ -49,7 +49,9 @@ describe('LeadVoiceCallsAdminService', () => {
   };
   let messageModel: { find: jest.Mock; distinct: jest.Mock };
   let customerModel: { find: jest.Mock };
+  let sessionModel: { findById: jest.Mock };
   let analysisService: { executeAnalyzeCall: jest.Mock };
+  let callRecordService: { findLatestCallId: jest.Mock };
   let service: LeadVoiceCallsAdminService;
 
   beforeEach(() => {
@@ -67,12 +69,18 @@ describe('LeadVoiceCallsAdminService', () => {
     customerModel = {
       find: jest.fn().mockReturnValue(chain([{ _id: customerId, name: 'Ana', lastName: 'Gómez', phone: '3001112233' }])),
     };
+    sessionModel = {
+      findById: jest.fn().mockReturnValue(chain({ _id: sessionId, customerId, waId: '573001112233' })),
+    };
     analysisService = { executeAnalyzeCall: jest.fn().mockResolvedValue({ interestScore: 50 }) };
+    callRecordService = { findLatestCallId: jest.fn().mockResolvedValue(callId) };
     service = new LeadVoiceCallsAdminService(
       callModel as never,
       messageModel as never,
       customerModel as never,
+      sessionModel as never,
       analysisService as never,
+      callRecordService as never,
     );
   });
 
@@ -202,6 +210,31 @@ describe('LeadVoiceCallsAdminService', () => {
   it('throws NotFound for an unknown call', async () => {
     callModel.findById.mockReturnValue(chain(null));
     await expect(service.getCallDetail(String(callId))).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('returns session drawer identity and latest call', async () => {
+    messageModel.distinct.mockReturnValue({ exec: jest.fn().mockResolvedValue([sessionId]) });
+    const actual = await service.getSessionDrawer(String(sessionId));
+    expect(actual).toEqual({
+      sessionId: String(sessionId),
+      latestCallId: String(callId),
+      customerName: 'Ana Gómez',
+      phone: '3001112233',
+      hasWhatsappConversation: true,
+    });
+    expect(callRecordService.findLatestCallId).toHaveBeenCalledWith(String(sessionId));
+  });
+
+  it('returns a null latest call when the session has never been dialed', async () => {
+    callRecordService.findLatestCallId.mockResolvedValue(null);
+    const actual = await service.getSessionDrawer(String(sessionId));
+    expect(actual.latestCallId).toBeNull();
+    expect(actual.hasWhatsappConversation).toBe(false);
+  });
+
+  it('throws NotFound for an unknown session drawer', async () => {
+    sessionModel.findById.mockReturnValue(chain(null));
+    await expect(service.getSessionDrawer(String(sessionId))).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('returns transcript lines ordered', async () => {

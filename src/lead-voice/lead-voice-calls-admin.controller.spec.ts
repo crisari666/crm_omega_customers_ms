@@ -8,6 +8,7 @@ describe('LeadVoiceCallsAdminController', () => {
     getSummary: jest.Mock;
     getCallDetail: jest.Mock;
     getCallTranscript: jest.Mock;
+    getSessionDrawer: jest.Mock;
   };
   let controller: LeadVoiceCallsAdminController;
 
@@ -18,6 +19,7 @@ describe('LeadVoiceCallsAdminController', () => {
       getSummary: jest.fn().mockResolvedValue({}),
       getCallDetail: jest.fn().mockResolvedValue({}),
       getCallTranscript: jest.fn().mockResolvedValue({ items: [] }),
+      getSessionDrawer: jest.fn().mockResolvedValue({}),
     };
     controller = new LeadVoiceCallsAdminController(adminService as never);
   });
@@ -40,5 +42,10 @@ describe('LeadVoiceCallsAdminController', () => {
     expect(adminService.getSummary).toHaveBeenCalledWith(query);
     expect(adminService.getCallDetail).toHaveBeenCalledWith('abc');
     expect(adminService.getCallTranscript).toHaveBeenCalledWith('abc');
+  });
+
+  it('delegates the session drawer lookup', async () => {
+    await controller.getSessionDrawer('abc');
+    expect(adminService.getSessionDrawer).toHaveBeenCalledWith('abc');
   });
 });
