@@ -99,7 +99,8 @@ Session fields (`voiceCallStatus`, …) are overwritten each dial, so every atte
   - `GET …&groupBy=lead` → one row per lead `{sessionId, attemptCount, latestStatus, isBooked, totalDurationSeconds, attempts[]}`; `status` keeps leads with ≥1 matching call (attempts shown unfiltered).
   - `GET summary?from&to…` → `{totalCalls, uniqueLeads, avgDurationSeconds, byStatus[]}` (ignores `status`).
   - `GET :callId` → `{call, attempts[]}`; `GET :callId/transcript` → `{items[{id,direction,body,timestamp}]}`.
-- **UI:** crm_lots_agents `/dashboard/lead-voice-calls` (`src/features/lead-voice-calls/`, reducer `leadVoiceCalls`, menu "Llamadas leads AI").
+  - `GET by-session/:sessionId` → `{sessionId, latestCallId, customerName, phone, hasWhatsappConversation}` (404 if the session is missing; `latestCallId` is null when never dialed). Used by the leads inbox drawer.
+- **UI:** crm_lots_agents `/dashboard/lead-voice-calls` (`src/features/lead-voice-calls/`, reducer `leadVoiceCalls`, menu "Llamadas leads AI"). The same drawer opens from `/dashboard/leads` **Conversación IA**, with restart/delete on that inbox footer.
 - Code: `lead-voice-call-record.service.ts`, `lead-voice-calls-admin.{controller,service}.ts`, `schemas/lead-voice-call.schema.ts`, `dto/lead-voice-calls-query.dto.ts`, `utils/build-lead-voice-calls-match.util.ts`.
 
 ## Number pool, dial queue and stale reaper
