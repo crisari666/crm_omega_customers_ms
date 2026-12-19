@@ -6,6 +6,7 @@ import {
   META_LEAD_FORM_QUALIFICATION_QUEUE,
   buildMetaLeadFormQualificationJobId,
 } from './constants/meta-lead-form.constants';
+import { MetaLeadFormQualificationService } from './meta-lead-form-qualification.service';
 import { MetaLeadFormsService } from './meta-lead-forms.service';
 import type { MetaLeadFormQualificationJobData } from './types/meta-lead-form-qualification-job.type';
 
@@ -20,7 +21,15 @@ export class MetaLeadFormQualificationScheduler {
     @InjectQueue(META_LEAD_FORM_QUALIFICATION_QUEUE)
     private readonly qualificationQueue: Queue<MetaLeadFormQualificationJobData>,
     private readonly metaLeadFormsService: MetaLeadFormsService,
+    private readonly qualificationService: MetaLeadFormQualificationService,
   ) {}
+
+  /** Cancels a pending delay and sends the welcome immediately. Used on a live WhatsApp request. */
+  async executeSendNow(input: MetaLeadFormQualificationJobData): Promise<boolean> {
+    await this.executeCancelByPhone(input.phone);
+    const result = await this.qualificationService.executeDelayedOutbound(input);
+    return result.sent;
+  }
 
   async executeSchedule(input: MetaLeadFormQualificationJobData): Promise<void> {
     const jobId = buildMetaLeadFormQualificationJobId(input.phone);

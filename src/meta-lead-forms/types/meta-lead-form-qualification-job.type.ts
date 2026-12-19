@@ -9,6 +9,6 @@ export type MetaLeadFormQualificationJobData = {
   readonly flowStrategy?: MetaLeadFormFlowStrategy;
   /** Meta form id that originated the lead. */
   readonly formId?: string;
-  /** Hand-off from the voice flow: send the welcome even though the phone already has an earlier inbound. */
+  /** Hand-off from the voice flow: send the welcome even if the phone already has an earlier inbound or the campaign welcome was already sent. */
   readonly forceSend?: boolean;
 };

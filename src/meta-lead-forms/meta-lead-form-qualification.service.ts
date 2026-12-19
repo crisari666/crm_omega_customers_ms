@@ -33,6 +33,7 @@ import {
 import { MetaLeadAdCampaignLookupService } from './meta-lead-ad-campaign-lookup.service';
 import type { LeadAgentWelcomeOutbound } from './types/lead-agent-welcome-outbound.type';
 import type { MetaLeadFormQualificationJobData } from './types/meta-lead-form-qualification-job.type';
+import type { MetaLeadFormQualificationOutboundResult } from './types/meta-lead-form-qualification-outbound-result.type';
 import { buildLeadFormWelcomeTemplateComponents } from './utils/build-lead-form-welcome-template-components.util';
 
 type LeadSendResult = {
@@ -63,11 +64,13 @@ export class MetaLeadFormQualificationService {
     private readonly adCampaignLookup: MetaLeadAdCampaignLookupService,
   ) {}
 
-  async executeDelayedOutbound(job: MetaLeadFormQualificationJobData): Promise<void> {
+  async executeDelayedOutbound(
+    job: MetaLeadFormQualificationJobData,
+  ): Promise<MetaLeadFormQualificationOutboundResult> {
     const phone = job.phone.replace(/\D/g, '');
     if (phone.length === 0) {
       this.logger.warn(`Delayed outbound skip: empty phone leadgenId=${job.leadgenId}`);
-      return;
+      return { sent: false };
     }
     const existingSession = await this.sessionModel
       .findOne({ waId: phone, lastInboundAt: { $ne: null } })
@@ -82,18 +85,18 @@ export class MetaLeadFormQualificationService {
       this.logger.log(
         `Delayed outbound skip: inbound already exists waId=${phone} leadgenId=${job.leadgenId}`,
       );
-      return;
+      return { sent: false };
     }
     const campaign = await this.metaLeadCampaignModel.findOne({ leadgenId: job.leadgenId }).exec();
     if (campaign == null) {
       this.logger.warn(`Delayed outbound skip: campaign missing leadgenId=${job.leadgenId}`);
-      return;
+      return { sent: false };
     }
-    if (campaign.qualificationOutboundSentAt != null) {
+    if (campaign.qualificationOutboundSentAt != null && job.forceSend !== true) {
       this.logger.log(
         `Delayed outbound skip already-sent leadgenId=${job.leadgenId} wamid=${campaign.qualificationWhatsappMessageId ?? ''}`,
       );
-      return;
+      return { sent: true };
     }
     const agentWelcome =
       job.flowStrategy === 'lead_conversation_v2'
@@ -136,7 +139,7 @@ export class MetaLeadFormQualificationService {
       this.logger.warn(
         `Delayed outbound template FAILED leadgenId=${job.leadgenId} to=${phone} error=${message}`,
       );
-      return;
+      return { sent: false };
     }
     if (!result.success || result.wamid == null || result.wamid.trim() === '') {
       const error = result.error ?? 'send failed';
@@ -147,7 +150,7 @@ export class MetaLeadFormQualificationService {
       this.logger.warn(
         `Delayed outbound template FAILED leadgenId=${job.leadgenId} to=${phone} error=${error}`,
       );
-      return;
+      return { sent: false };
     }
     await this.metaLeadCampaignModel.updateOne(
       { leadgenId: job.leadgenId },
@@ -170,6 +173,7 @@ export class MetaLeadFormQualificationService {
     if (agentWelcome != null) {
       await this.executeStartAgentSession({ job, phone, wamid: result.wamid, welcome: agentWelcome });
     }
+    return { sent: true };
   }
 
   /**

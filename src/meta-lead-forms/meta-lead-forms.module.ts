@@ -98,6 +98,7 @@ import { MetaLeadForm, MetaLeadFormSchema } from './schemas/meta-lead-form.schem
     MetaLeadAdCampaignsService,
     MetaLeadAdCampaignLookupService,
     MetaLeadFormQualificationScheduler,
+    MetaLeadFormQualificationService,
     LeadAgentSessionAdoptionService,
   ],
 })

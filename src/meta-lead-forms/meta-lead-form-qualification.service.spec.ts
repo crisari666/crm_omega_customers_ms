@@ -27,6 +27,7 @@ const buildService = (input: { settings?: Record<string, unknown>; job?: MetaLea
       exec: jest.fn().mockResolvedValue({ graphCampaignId: 'c1', qualificationOutboundSentAt: undefined }),
     }),
     updateOne: jest.fn().mockResolvedValue({}),
+    updateMany: jest.fn().mockResolvedValue({}),
   };
   const mockMessageModel = { create: jest.fn().mockResolvedValue({}) };
   const mockWsClient = { send: jest.fn().mockReturnValue({ pipe: () => ({ subscribe: undefined }) }) };
@@ -83,7 +84,7 @@ jest.mock('rxjs', () => ({
 describe('MetaLeadFormQualificationService V2 welcome', () => {
   it('Given a v2 job with a welcome template, When the delay fires, Then the rendered template is sent and a v2 session starts', async () => {
     const { service, mockWsClient, mockRenderer, mockSessionModel, mockMessageModel, mockRecovery } = buildService();
-    await service.executeDelayedOutbound(mockJob);
+    expect(await service.executeDelayedOutbound(mockJob)).toEqual({ sent: true });
     expect(mockRenderer.executeRender).toHaveBeenCalledWith(
       mockWelcomeTemplate,
       expect.objectContaining({ firstName: 'Camila', projectTitle: 'Valle del Sol', businessName: 'GTower' }),
@@ -139,5 +140,34 @@ describe('MetaLeadFormQualificationService V2 welcome', () => {
     await service.executeDelayedOutbound({ ...mockJob, flowStrategy: 'lead_conversation' });
     expect(mockRenderer.executeRender).not.toHaveBeenCalled();
     expect(mockSessionModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('Given the welcome was already sent, When the delay fires without forceSend, Then it skips without sending', async () => {
+    const { service, mockCampaignModel, mockWsClient } = buildService();
+    mockCampaignModel.findOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        graphCampaignId: 'c1',
+        qualificationOutboundSentAt: new Date(),
+        qualificationWhatsappMessageId: 'wamid.old',
+      }),
+    });
+    expect(await service.executeDelayedOutbound(mockJob)).toEqual({ sent: true });
+    expect(mockWsClient.send).not.toHaveBeenCalled();
+  });
+
+  it('Given the welcome was already sent, When forceSend is true, Then the template is sent again', async () => {
+    const { service, mockCampaignModel, mockWsClient } = buildService();
+    mockCampaignModel.findOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        graphCampaignId: 'c1',
+        qualificationOutboundSentAt: new Date(),
+        qualificationWhatsappMessageId: 'wamid.old',
+      }),
+    });
+    expect(await service.executeDelayedOutbound({ ...mockJob, forceSend: true })).toEqual({ sent: true });
+    expect(mockWsClient.send).toHaveBeenCalledWith(
+      'lead_conversation.send.v1',
+      expect.objectContaining({ templateName: 'bienvenida_v2' }),
+    );
   });
 });
