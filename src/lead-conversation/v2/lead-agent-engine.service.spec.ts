@@ -1069,7 +1069,57 @@ Email: carola@test.com`;
     expect(mockTransitions.buildProjectPicker).not.toHaveBeenCalled();
   });
 
-  it('lets the AI greet when the project is already confirmed on the first message', async () => {
+  it('sends greeting, project teaser and motivation on first Hola when the campaign project is already on the session', async () => {
+    const { engine, mockTransitions } = buildEngine(
+      buildTurn({
+        replies: ['Hola de nuevo, ¿lo miras para construir o invertir?'],
+      }),
+    );
+    const { transition } = await engine.executeTurn({
+      session: buildSession({ projectId: 'p1', projectTitle: 'Valle del Sol' }),
+      history: [{ direction: 'outbound', body: 'Plantilla de bienvenida' }],
+      pendingMessages: [{ text: 'Hola' }],
+    });
+    expect(mockTransitions.buildProjectTeaser).toHaveBeenCalled();
+    expect(mockTransitions.buildAskMotivation).toHaveBeenCalledWith(LEAD_TEMPLATES.askMotivationChoice);
+    expect(transition.outbound).toHaveLength(3);
+    expect(transition.outbound[0]).toEqual({ kind: 'text', body: 'Hola Camila' });
+    expect(transition.outbound[1]).toMatchObject({
+      kind: 'text',
+      body: expect.stringContaining('Perfecto. 🌿 Valle del Sol'),
+    });
+    expect(transition.outbound[2]).toMatchObject({
+      kind: 'buttons',
+      options: expect.arrayContaining([
+        expect.objectContaining({ id: 'mot:build' }),
+        expect.objectContaining({ id: 'mot:invest' }),
+        expect.objectContaining({ id: 'next:call' }),
+      ]),
+    });
+    expect(transition.outbound.some((plan) => plan.body?.includes('Hola de nuevo'))).toBe(false);
+  });
+
+  it('does not skip the opening when voice-transcript history was omitted from WhatsApp history', async () => {
+    const { engine, mockTransitions } = buildEngine(
+      buildTurn({
+        replies: ['Hola de nuevo, ¿lo miras para construir o invertir?'],
+      }),
+    );
+    const { transition } = await engine.executeTurn({
+      session: buildSession({ projectId: 'p1', projectTitle: 'Valle del Sol' }),
+      history: [{ direction: 'outbound', body: 'saludo_inicial' }],
+      pendingMessages: [{ text: 'Hola' }],
+    });
+    expect(mockTransitions.buildProjectTeaser).toHaveBeenCalled();
+    expect(transition.outbound[0]).toEqual({ kind: 'text', body: 'Hola Camila' });
+    expect(transition.outbound[1]).toMatchObject({
+      kind: 'text',
+      body: expect.stringContaining('Perfecto. 🌿 Valle del Sol'),
+    });
+    expect(transition.outbound[2]).toMatchObject({ kind: 'buttons' });
+  });
+
+  it('sends the configured greeting on first inbound when the project is already confirmed', async () => {
     const { engine } = buildEngine(
       buildTurn({
         replies: ['Hola Camila, qué gusto saludarte. Seguimos con Valle del Sol, ¿te parece?'],
@@ -1085,11 +1135,9 @@ Email: carola@test.com`;
       history: [],
       pendingMessages: [{ text: 'Hola' }],
     });
-    expect(transition.outbound[0]).toMatchObject({
-      kind: 'text',
-      body: 'Hola Camila, qué gusto saludarte. Seguimos con Valle del Sol, ¿te parece?',
-    });
-    expect(transition.outbound.filter((plan) => plan.kind === 'text')).toHaveLength(1);
+    expect(transition.outbound[0]).toEqual({ kind: 'text', body: 'Hola Camila' });
+    expect(transition.outbound.some((plan) => plan.body?.includes('qué gusto saludarte'))).toBe(false);
+    expect(transition.outbound.some((plan) => plan.body?.includes('Perfecto. 🌿 Valle del Sol'))).toBe(true);
   });
 
   it('keeps greeting + project teaser + motive when the first inbound names a project', async () => {

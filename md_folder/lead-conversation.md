@@ -4,7 +4,7 @@ Module: `src/lead-conversation/`. Scores Meta WhatsApp leads, saves answers, ass
 
 > **V2 exists:** a conversational LLM flow (`flowVersion: 'v2'`, score 0-100) selected per Meta form via `flowStrategy: lead_conversation_v2`. See [lead-conversation-v2.md](lead-conversation-v2.md). **This document describes V1, which is unchanged**; sessions with `flowVersion` other than `v2` follow the flow below. V2 reuses the call-slot booking, outbound queue and send RPC described here.
 >
-> **Voice exists:** Meta form strategy `lead_conversation_voice` dials the lead first. If the call cannot continue (WhatsApp request, cannot talk, or retries exhausted), the session hands off to V2 WhatsApp. See [lead-conversation-voice.md](lead-conversation-voice.md).
+> **Voice exists:** Meta form strategy `lead_conversation_voice` dials the lead first. If the call cannot continue (WhatsApp request, cannot talk, or retries exhausted), the session hands off to V2 WhatsApp. A live WhatsApp request sends the V2 flow when the last WhatsApp inbound is inside 24h, otherwise the welcome template. See [lead-conversation-voice.md](lead-conversation-voice.md).
 
 ## Flow
 1. Meta → `omega_gateway` `POST /webhooks/lead_conversation` (no signature validation). The gateway emits `customers.lead_conversation.inbound.v1` on `crm.customers.whatsapp_integration`.
@@ -59,8 +59,8 @@ Priority: score ≥5 → 3, ≥2 → 2, else 1. `MAX_SCORE=6`.
 - `GET /admin/customer/lead-conversations/sessions?status&step&search&page(0-based)&limit` → `{items[{sessionId, customerId, customerName, phone, projectTitle, isAllProjects, step, status, score, maxScore, priority, lastInboundAt, startedAt}], total, page, limit}`. `search` = waId / profileName / projectTitle.
 - `GET .../sessions/stats?from&to` (ISO / `YYYY-MM-DD`, inclusive UTC days on `createdAt`) → `{total, byStep[{key,count}], byTemperature[{key,count}]}`. Missing temperature → key `unset`.
 - `GET .../sessions/:sessionId/messages?limit&before` → transcript page.
-- `DELETE .../sessions/:sessionId` → cancel reminder, delete session + messages. Next inbound starts fresh. Queued outbound jobs of a deleted session are dropped by the processor.
-- `POST .../sessions/:sessionId/restart` → cancel reminder, reset answers/score/project. If lead assistant **enabled** (or session already V2): convert/reset to clean V2, send nothing → `{restarted, sent:false, reason:'v2_waits_for_customer'}`. If assistant **disabled**: V1 path — if `lastInboundAt` < 24h: step `ask_project` + welcome list → `{sent:true}`; else step `initial` → `{sent:false, reason:'outside_customer_service_window'}`.
+- `DELETE .../sessions/:sessionId` → cancel reminder, delete session + messages, clear campaign `qualificationOutboundSentAt` / `qualificationWhatsappMessageId` / `qualificationOutboundError`. Next inbound starts fresh. Queued outbound jobs of a deleted session are dropped by the processor.
+- `POST .../sessions/:sessionId/restart` → cancel reminder, reset answers/score/project, clear the same campaign welcome-sent fields. If lead assistant **enabled** (or session already V2): convert/reset to clean V2, send nothing → `{restarted, sent:false, reason:'v2_waits_for_customer'}`. If assistant **disabled**: V1 path — if `lastInboundAt` < 24h: step `ask_project` + welcome list → `{sent:true}`; else step `initial` → `{sent:false, reason:'outside_customer_service_window'}`.
 
 UI: crm_lots_agents `/dashboard/lead-conversations` (`src/features/lead-conversations/`, menu "Conversaciones IA leads", crmAdminOnly): list + date-range charts (bar by step, pie by temperature). Leads inbox `/dashboard/leads` can change `customer.assignedTo` from the Asesor column via `PATCH admin/customer/:id/assignee` (pending call is not moved).
 

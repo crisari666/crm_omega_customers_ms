@@ -1,7 +1,7 @@
 import type { LeadProfileStage } from '../../types/lead-profile.type';
 
 const OPENING_WITH_PROJECT =
-  'Ya hay proyecto confirmado: saluda tú con el saludo configurado en una sola línea (qué gusto saludarte; no preguntes cómo va el día). Confirma si sigue siendo ese el proyecto de interés (o si mira otro del catálogo). Si hay captureKnown (ciudad, capacidad), reconócelo en una frase y no lo vuelvas a preguntar. Una sola pregunta. No des precios, no envíes archivos y no ofrezcas llamada.';
+  'Ya hay proyecto confirmado. Si systemSendsGreeting es true, no saludes (el sistema ya envió el saludo predefinido; no preguntes cómo va el día). Si systemSendsGreeting es false, saluda tú con el saludo configurado en una sola línea. Confirma si sigue siendo ese el proyecto de interés (o si mira otro del catálogo). Si hay captureKnown (ciudad, capacidad), reconócelo en una frase y no lo vuelvas a preguntar. Una sola pregunta. No des precios, no envíes archivos y no ofrezcas llamada.';
 
 const OPENING_WITHOUT_PROJECT =
   'Si systemSendsGreeting es true, no saludes (el sistema ya envió el saludo predefinido; no preguntes cómo va el día). No escribas la pregunta de proyecto en el texto: después de tu mensaje el sistema envía un selector de WhatsApp. No enumeres nombres del catalog. No pases a motivación, precios, archivos ni llamada hasta tener proyecto confirmado.';

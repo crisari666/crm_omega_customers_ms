@@ -41,6 +41,7 @@ describe('buildLeadAgentSystemPrompt', () => {
     expect(prompt).toContain('needsTimeToBuy');
     expect(prompt).toContain('ÚNICAMENTE los botones Financiado / De contado');
     expect(prompt).toContain('systemSendsGreeting');
+    expect(prompt).toContain('Si systemSendsGreeting es true, el sistema ya envió el saludo predefinido');
     expect(prompt).toContain('selector de lotes con cuotas mensuales');
     expect(prompt).toContain('abre la agenda de llamada');
   });

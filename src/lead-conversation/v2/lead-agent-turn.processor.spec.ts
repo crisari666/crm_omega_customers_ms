@@ -1,6 +1,6 @@
 import type { Job } from 'bullmq';
 import { Types } from 'mongoose';
-import { LEAD_AGENT_HISTORY_LIMIT } from '../constants/lead-conversation.constants';
+import { LEAD_AGENT_HISTORY_LIMIT, LEAD_VOICE_TRANSCRIPT_KIND } from '../constants/lead-conversation.constants';
 import type { LeadSessionSnapshot } from '../lead-conversation-session.service';
 import { LeadConversationStep } from '../types/lead-conversation-step.enum';
 import type { StepTransition } from '../types/step-transition.type';
@@ -112,6 +112,22 @@ describe('LeadAgentTurnProcessor', () => {
     expect(appliedInboundAt).toBe(mockInboundAt);
     expect(mockSideEffects.executeRun).toHaveBeenCalledWith(
       expect.objectContaining({ usedFaqIds: ['faq-1'], unansweredQuestion: 'q?' }),
+    );
+  });
+
+  it('Given voice transcript history, When processed, Then the engine history omits those rows', async () => {
+    const { processor, mockMessageLog, mockEngine } = buildProcessor();
+    mockMessageLog.findRecent.mockResolvedValue([
+      { _id: mockPreviousId, direction: 'inbound', kind: LEAD_VOICE_TRANSCRIPT_KIND, body: 'Sí, envíame la info por WhatsApp' },
+      { _id: new Types.ObjectId(), direction: 'outbound', body: 'saludo_inicial' },
+      mockLatest,
+    ]);
+    await processor.process(buildJob());
+    expect(mockEngine.executeTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        history: [{ direction: 'outbound', body: 'saludo_inicial' }],
+        pendingMessages: [{ text: '¿Cuánto cuesta?' }],
+      }),
     );
   });
 

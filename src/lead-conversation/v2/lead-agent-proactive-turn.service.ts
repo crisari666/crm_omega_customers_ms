@@ -9,6 +9,7 @@ import type { LeadConversationMessage } from '../schemas/lead-conversation-messa
 import type { OutboundMessagePlan } from '../types/outbound-message-plan.type';
 import type { StepTransition } from '../types/step-transition.type';
 import { isInstantFormDump } from '../utils/extract-form-fields-from-lead-text.util';
+import { isLeadVoiceTranscriptMessage } from '../utils/is-lead-voice-transcript-message.util';
 import { LeadAgentEngineService } from './lead-agent-engine.service';
 import { LeadAgentSideEffectsService } from './lead-agent-side-effects.service';
 import type { LeadAgentHistoryMessage } from './types/lead-agent-history-message.type';
@@ -76,7 +77,9 @@ export class LeadAgentProactiveTurnService {
     const latestId = String(latest._id);
     return this.engine.executeTurn({
       session: buildLeadAgentSessionView(session),
-      history: recent.filter((row) => String(row._id) !== latestId).map(toHistoryMessage),
+      history: recent
+        .filter((row) => String(row._id) !== latestId && !isLeadVoiceTranscriptMessage(row))
+        .map(toHistoryMessage),
       pendingMessages: [toPendingMessage(latest)],
     });
   }

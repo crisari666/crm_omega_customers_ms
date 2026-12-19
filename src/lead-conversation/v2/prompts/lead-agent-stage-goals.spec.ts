@@ -1,10 +1,11 @@
 import { resolveLeadAgentStageGoal } from './lead-agent-stage-goals';
 
 describe('resolveLeadAgentStageGoal', () => {
-  it('asks the LLM to greet and confirm the known project in opening when hasProject is true', () => {
+  it('lets the system greet on first inbound and confirms the known project in opening', () => {
     const goal = resolveLeadAgentStageGoal('opening', true);
-    expect(goal).toContain('saluda tú');
-    expect(goal).toContain('confirma');
+    expect(goal).toContain('systemSendsGreeting');
+    expect(goal).toContain('no saludes');
+    expect(goal).toContain('Confirma si sigue siendo ese el proyecto');
     expect(goal).toContain('no ofrezcas llamada');
   });
 

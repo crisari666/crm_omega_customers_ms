@@ -8,6 +8,7 @@ import { LeadConversationSessionService, type LeadSessionSnapshot } from '../lea
 import type { LeadConversationMessage } from '../schemas/lead-conversation-message.schema';
 import type { StepTransition } from '../types/step-transition.type';
 import { isInstantFormDump } from '../utils/extract-form-fields-from-lead-text.util';
+import { isLeadVoiceTranscriptMessage } from '../utils/is-lead-voice-transcript-message.util';
 import { LeadAgentEngineService } from './lead-agent-engine.service';
 import { LeadAgentSideEffectsService } from './lead-agent-side-effects.service';
 import type { LeadAgentHistoryMessage } from './types/lead-agent-history-message.type';
@@ -86,7 +87,9 @@ export class LeadAgentTurnProcessor extends WorkerHost {
     const pendingIds = new Set(pending.map((message) => String(message._id)));
     return this.engine.executeTurn({
       session: buildLeadAgentSessionView(session),
-      history: recent.filter((row) => !pendingIds.has(String(row._id))).map(toHistoryMessage),
+      history: recent
+        .filter((row) => !pendingIds.has(String(row._id)) && !isLeadVoiceTranscriptMessage(row))
+        .map(toHistoryMessage),
       pendingMessages: pending.map(toPendingMessage),
     });
   }

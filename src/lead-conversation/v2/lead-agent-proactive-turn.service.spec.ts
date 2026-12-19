@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { LEAD_VOICE_TRANSCRIPT_KIND } from '../constants/lead-conversation.constants';
 import type { LeadSessionSnapshot } from '../lead-conversation-session.service';
 import { LeadConversationStep } from '../types/lead-conversation-step.enum';
 import type { StepTransition } from '../types/step-transition.type';
@@ -90,6 +91,21 @@ describe('LeadAgentProactiveTurnService', () => {
     mockSender.executeSend.mockResolvedValue({ success: false, error: 'window closed' });
     expect(await service.executeSendLatestTurn(String(mockSessionId))).toBe(false);
     expect(mockDispatcher.executeEnqueueStep).not.toHaveBeenCalled();
+  });
+
+  it('omits voice transcript rows from engine history', async () => {
+    const { service, mockMessageLog, mockEngine } = buildService();
+    mockMessageLog.findRecent.mockResolvedValue([
+      { _id: new Types.ObjectId(), direction: 'inbound', kind: LEAD_VOICE_TRANSCRIPT_KIND, body: 'Hola Verónica' },
+      mockLatest,
+    ]);
+    expect(await service.executeSendLatestTurn(String(mockSessionId))).toBe(true);
+    expect(mockEngine.executeTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        history: [],
+        pendingMessages: [{ text: 'Hola' }],
+      }),
+    );
   });
 
   it('returns false when there is no WhatsApp inbound to answer', async () => {

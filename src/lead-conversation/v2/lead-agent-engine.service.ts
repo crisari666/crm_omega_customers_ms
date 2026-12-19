@@ -262,8 +262,8 @@ export class LeadAgentEngineService {
             : [];
     const isFirstCustomerMessage = !input.history.some((message) => message.direction === 'inbound');
     const hasConfirmedProject = hasConfirmedProjectGate(resolved);
-    /** Predefined greeting only when there is no confirmed project; AI greets when project is already defined. */
-    const systemSendsGreeting = isFirstCustomerMessage && !hasConfirmedProject;
+    /** Predefined greeting on the first WhatsApp inbound, including when the campaign project is already on the session. */
+    const systemSendsGreeting = isFirstCustomerMessage;
     const baseGreeting = interpolateTemplate(settings.greeting, {
       customerName: session.firstName,
       assistantName: settings.assistantName,
@@ -344,6 +344,7 @@ export class LeadAgentEngineService {
         forceOfferCallSlots === true,
         nextQuestionTap === true,
         schedulePreface,
+        isFirstCustomerMessage,
       );
       const patched = this.withCapturePatch(
         fallback,
@@ -382,6 +383,7 @@ export class LeadAgentEngineService {
       settings.pricePolicy,
       schedulePreface,
       systemSendsGreeting,
+      isFirstCustomerMessage,
     );
     const patched = this.withCapturePatch(
       outcome,
@@ -395,7 +397,7 @@ export class LeadAgentEngineService {
   }
 
   /**
-   * Sends the predefined greeting once when there is no confirmed project at turn start.
+   * Sends the predefined greeting on the first WhatsApp inbound.
    * Drops AI free-text replies; keeps project teaser + interactives (greeting → teaser → motive).
    */
   private withFirstGreeting(outcome: LeadAgentTurnOutcome, greeting: string): LeadAgentTurnOutcome {
@@ -782,6 +784,7 @@ export class LeadAgentEngineService {
     forceOfferCallSlots = false,
     nextQuestionTap = false,
     schedulePreface: readonly OutboundMessagePlan[] = [],
+    isOpeningTurn = false,
   ): Promise<LeadAgentTurnOutcome> {
     const profile = {
       ...this.mergeFallbackMotivation(session, pendingMessages, tappedMotivation),
@@ -881,7 +884,7 @@ export class LeadAgentEngineService {
       step: session.step,
     });
     if (!canOfferCall) {
-      const projectTeaser = this.buildProjectTeaserOutbound(resolved);
+      const projectTeaser = this.buildProjectTeaserOutbound(resolved, isOpeningTurn);
       const motivationOutbound = this.buildMotivationButtonsOutbound(
         resolved,
         profile,
@@ -933,7 +936,7 @@ export class LeadAgentEngineService {
       usedFaqIds: [],
       pricePolicy,
       adoptedCaptureField,
-      preceding: draft.outbound,
+      preceding: [...this.buildProjectTeaserOutbound(resolved, isOpeningTurn), ...draft.outbound],
       nextCaptureField,
     });
     return {
@@ -991,6 +994,7 @@ export class LeadAgentEngineService {
     pricePolicy: LeadPricePolicy = 'entry_ticket_first',
     schedulePreface: readonly OutboundMessagePlan[] = [],
     systemSendsGreeting = false,
+    isOpeningTurn = false,
   ): Promise<LeadAgentTurnOutcome> {
     const profile: LeadProfile = {
       ...session.leadProfile,
@@ -1019,6 +1023,7 @@ export class LeadAgentEngineService {
             pricePolicy,
             schedulePreface,
             systemSendsGreeting,
+            isOpeningTurn,
           );
     return {
       transition: this.buildTransition(session, resolved, draft),
@@ -1053,14 +1058,14 @@ export class LeadAgentEngineService {
     pricePolicy: LeadPricePolicy = 'entry_ticket_first',
     schedulePreface: readonly OutboundMessagePlan[] = [],
     systemSendsGreeting = false,
+    isOpeningTurn = false,
   ): Promise<LeadAgentTurnDraft> {
     const action = this.coerceAction(session, resolved, profile, turn);
     const isOfferingSlots = action === 'offer_call_slots';
     const media = this.buildMedia(resolved, profile, { ...turn, action });
     const slots = isOfferingSlots ? await this.buildSlotTransition(session, turn) : undefined;
     const pickerOutbound = await this.buildProjectPickerOutbound(resolved, action);
-    const replyPlans =
-      systemSendsGreeting && !hasConfirmedProjectGate(resolved) ? [] : this.buildReplyPlans(turn.replies);
+    const replyPlans = systemSendsGreeting ? [] : this.buildReplyPlans(turn.replies);
     const preceding: OutboundMessagePlan[] = [
       ...(schedulePreface.length > 0 ? schedulePreface : replyPlans),
       ...media.plans,
@@ -1079,7 +1084,7 @@ export class LeadAgentEngineService {
         isOptOut: false,
       };
     }
-    const projectTeaser = this.buildProjectTeaserOutbound(resolved);
+    const projectTeaser = this.buildProjectTeaserOutbound(resolved, isOpeningTurn);
     const motivationOutbound = this.buildMotivationButtonsOutbound(
       resolved,
       profile,
@@ -1110,7 +1115,7 @@ export class LeadAgentEngineService {
       unansweredQuestion: turn.unansweredQuestion ?? undefined,
       pricePolicy,
       adoptedCaptureField,
-      preceding,
+      preceding: [...projectTeaser, ...preceding],
       nextCaptureField:
         action === 'continue' &&
         !isOfferingSlots &&
@@ -1321,10 +1326,15 @@ export class LeadAgentEngineService {
 
   /**
    * Deterministic project teaser from omega_rag `shortDescription` when the project
-   * was just confirmed this turn (tap or Instant Form / LLM adopt).
+   * was just confirmed this turn, or on the first WhatsApp inbound with a project already on the session.
    */
-  private buildProjectTeaserOutbound(resolved: ResolvedLeadProject): OutboundMessagePlan[] {
-    if (resolved.isNewlyResolved !== true) return [];
+  private buildProjectTeaserOutbound(
+    resolved: ResolvedLeadProject,
+    isOpeningTurn = false,
+  ): OutboundMessagePlan[] {
+    const shouldSendTeaser =
+      resolved.isNewlyResolved === true || (isOpeningTurn && hasConfirmedProjectGate(resolved));
+    if (!shouldSendTeaser) return [];
     const knowledge = resolved.knowledge;
     if (knowledge === undefined) return [];
     return [...this.transitions.buildProjectTeaser(knowledge).outbound];
