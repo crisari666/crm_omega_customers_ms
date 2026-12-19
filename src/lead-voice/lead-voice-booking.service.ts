@@ -439,7 +439,7 @@ export class LeadVoiceBookingService {
     return { success: true, message: 'Interés declinado' };
   }
 
-  /** Lead asked to continue on WhatsApp: cancel pending re-dials and hand the session to V2. */
+  /** Lead asked to continue on WhatsApp: send the welcome now, then cancel pending re-dials. */
   async executeContinueOnWhatsapp(input: {
     readonly sessionId: string;
     readonly flowId: string;

@@ -155,6 +155,7 @@ describe('LeadVoiceBookingService pending book slot', () => {
     expect(handoffService.executeHandoff).toHaveBeenCalledWith(sessionDoc._id, 'whatsapp_request');
     expect(outboundScheduler.executeCancelBySessionId).toHaveBeenCalledWith(sessionId);
     expect(actual.success).toBe(true);
+    expect(actual.message).toContain('ya te envié');
     expect(actual.message).toContain('WhatsApp');
   });
 

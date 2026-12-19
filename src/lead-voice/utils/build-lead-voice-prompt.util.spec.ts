@@ -61,6 +61,10 @@ describe('buildLeadVoicePrompt', () => {
     expect(actual).toContain(formatVoicePeriodWindowAsk('morning'));
     expect(actual).toContain('Buenas noches');
     expect(actual).toContain('continueOnWhatsapp');
+    expect(actual).toContain('YA le enviaste la información por WhatsApp');
+    expect(actual).toContain(
+      'Dame un momento mientras te la envío inmediatamente.',
+    );
     expect(actual).toContain('Nunca digas que WhatsApp no es posible');
   });
 

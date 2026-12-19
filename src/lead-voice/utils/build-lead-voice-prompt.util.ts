@@ -100,7 +100,7 @@ export function buildLeadVoicePrompt(input: BuildLeadVoicePromptInput): string {
     '3) Si elige MÁS INFORMACIÓN: da un resumen breve del proyecto conocido (sin inventar precios ni cuotas). Luego pregunta si lo mira para construir o como inversión → setBuyerMotivation. Luego pregunta financiado o de contado → setPaymentMethod; si financed, di que manejan excelentes precios y no cobran intereses. Después ofrece agendar la llamada de 15 minutos con un asesor y, si acepta, sigue los pasos A–E.',
     ...bookingSteps,
     'Al colgar o despedirte (cita agendada, declina, o cierre amable): usa despedida según la hora en Bogotá — mañana: "Que tengas buen día"; tarde: "Que tengas buena tarde"; noche: "Buenas noches".',
-    'Si el lead pide la información por WhatsApp, dice que no puede hablar ahora o no logra seguir la llamada: acepta, di que le enviarás la información por WhatsApp y llama a continueOnWhatsapp. Nunca digas que WhatsApp no es posible.',
+    'Si el lead pide la información por WhatsApp, dice que no puede hablar ahora o no logra seguir la llamada: acepta y llama a continueOnWhatsapp. Mientras se envía, el sistema dirá "Dame un momento mientras te la envío inmediatamente." No te despidas antes de que la herramienta confirme el envío. Si el envío salió bien, di que YA le enviaste la información por WhatsApp y despídete. Nunca digas que WhatsApp no es posible.',
     'Si la transcripción es confusa, pide que repita. declineInterest SOLO con rechazo explícito ("no me interesa", "no quiero").',
     'No menciones las herramientas al lead.',
   ].join('\n');
