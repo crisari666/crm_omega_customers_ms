@@ -9,6 +9,9 @@ import { LeadFlowTransitionsService } from './lead-flow-transitions.service';
 import { LeadMessageDispatcherService } from './lead-message-dispatcher.service';
 import { LeadRecoveryScheduler } from '../lead-assistant/lead-recovery.scheduler';
 import { LeadReminderScheduler } from './lead-reminder.scheduler';
+import { LeadVoiceOutboundScheduler } from '../lead-voice/lead-voice-outbound.scheduler';
+import { LeadVoiceSessionService } from '../lead-voice/lead-voice-session.service';
+import { MetaLeadFormQualificationService } from '../meta-lead-forms/meta-lead-form-qualification.service';
 import { LeadConversationMessage } from './schemas/lead-conversation-message.schema';
 import { LeadConversationSession } from './schemas/lead-conversation-session.schema';
 import { LeadConversationStep } from './types/lead-conversation-step.enum';
@@ -54,6 +57,12 @@ describe('LeadConversationAdminService', () => {
   const mockSettings = {
     executeGetOrCreate: jest.fn().mockResolvedValue({ enabled: false, defaultInboundFlow: 'v1' }),
   };
+  const mockCustomerModel = {
+    findById: jest.fn().mockReturnValue({
+      select: () => leanResult({ metaLeadgenId: 'lg-1' }),
+    }),
+  };
+  const mockQualification = { executeClearQualificationOutbound: jest.fn().mockResolvedValue(undefined) };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -61,17 +70,24 @@ describe('LeadConversationAdminService', () => {
     mockSessionModel.deleteOne.mockReturnValue(execResult({}));
     mockMessageModel.deleteMany.mockReturnValue(execResult({}));
     mockSettings.executeGetOrCreate.mockResolvedValue({ enabled: false, defaultInboundFlow: 'v1' });
+    mockCustomerModel.findById.mockReturnValue({
+      select: () => leanResult({ metaLeadgenId: 'lg-1' }),
+    });
+    mockQualification.executeClearQualificationOutbound.mockResolvedValue(undefined);
     const moduleRef = await Test.createTestingModule({
       providers: [
         LeadConversationAdminService,
         { provide: getModelToken(LeadConversationSession.name), useValue: mockSessionModel },
         { provide: getModelToken(LeadConversationMessage.name), useValue: mockMessageModel },
-        { provide: getModelToken(Customer.name), useValue: {} },
+        { provide: getModelToken(Customer.name), useValue: mockCustomerModel },
         { provide: LeadReminderScheduler, useValue: mockReminder },
         { provide: LeadRecoveryScheduler, useValue: mockRecovery },
         { provide: LeadFlowTransitionsService, useValue: mockTransitions },
         { provide: LeadMessageDispatcherService, useValue: mockDispatcher },
         { provide: LeadAssistantSettingsService, useValue: mockSettings },
+        { provide: LeadVoiceOutboundScheduler, useValue: {} },
+        { provide: LeadVoiceSessionService, useValue: {} },
+        { provide: MetaLeadFormQualificationService, useValue: mockQualification },
       ],
     }).compile();
     service = moduleRef.get(LeadConversationAdminService);
@@ -85,6 +101,10 @@ describe('LeadConversationAdminService', () => {
     expect(mockRecovery.executeCancel).toHaveBeenCalledWith(String(mockSessionId));
     expect(mockMessageModel.deleteMany).toHaveBeenCalledWith({ sessionId: mockSessionId });
     expect(mockSessionModel.deleteOne).toHaveBeenCalledWith({ _id: mockSessionId });
+    expect(mockQualification.executeClearQualificationOutbound).toHaveBeenCalledWith({
+      customerId: String(mockSession.customerId),
+      leadgenId: 'lg-1',
+    });
   });
 
   it('Given a missing session, When deleted, Then NotFoundException is thrown', async () => {
@@ -102,6 +122,10 @@ describe('LeadConversationAdminService', () => {
     expect(mockDispatcher.executeDispatch).toHaveBeenCalledWith(
       expect.objectContaining({ to: mockSession.waId, messages: [mockQuestion] }),
     );
+    expect(mockQualification.executeClearQualificationOutbound).toHaveBeenCalledWith({
+      customerId: String(mockSession.customerId),
+      leadgenId: 'lg-1',
+    });
   });
 
   it('Given the last inbound is older than 24h and assistant disabled, When restarted, Then it only resets to initial without sending', async () => {
@@ -160,6 +184,10 @@ describe('LeadConversationAdminService', () => {
     expect(mockDispatcher.executeDispatch).not.toHaveBeenCalled();
     expect(mockTransitions.buildAskProject).not.toHaveBeenCalled();
     expect(mockSettings.executeGetOrCreate).not.toHaveBeenCalled();
+    expect(mockQualification.executeClearQualificationOutbound).toHaveBeenCalledWith({
+      customerId: String(mockSession.customerId),
+      leadgenId: 'lg-1',
+    });
   });
 
   it('Given sessions in range, When getSessionStats, Then returns step and temperature buckets', async () => {

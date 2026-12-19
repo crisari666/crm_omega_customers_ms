@@ -7,6 +7,7 @@ import { LeadRecoveryScheduler } from '../lead-assistant/lead-recovery.scheduler
 import type { LeadVoiceCallStatus } from '../lead-voice/types/lead-voice-call-status.type';
 import { LeadVoiceOutboundScheduler } from '../lead-voice/lead-voice-outbound.scheduler';
 import { LeadVoiceSessionService } from '../lead-voice/lead-voice-session.service';
+import { MetaLeadFormQualificationService } from '../meta-lead-forms/meta-lead-form-qualification.service';
 import { MAX_SCORE, MAX_SCORE_V2 } from './constants/lead-conversation.constants';
 import type { LeadConversationStatsQueryDto } from './dto/lead-conversation-stats-query.dto';
 import type { ListLeadConversationsQueryDto } from './dto/list-lead-conversations-query.dto';
@@ -79,6 +80,7 @@ export class LeadConversationAdminService {
     private readonly settingsService: LeadAssistantSettingsService,
     private readonly leadVoiceOutboundScheduler: LeadVoiceOutboundScheduler,
     private readonly leadVoiceSessionService: LeadVoiceSessionService,
+    private readonly qualificationService: MetaLeadFormQualificationService,
   ) {}
 
   async listSessions(query: ListLeadConversationsQueryDto): Promise<LeadConversationAdminListPage> {
@@ -134,6 +136,7 @@ export class LeadConversationAdminService {
     const session = await this.findSessionOrThrow(sessionId);
     await this.reminderScheduler.executeCancel(sessionId);
     await this.recoveryScheduler.executeCancel(sessionId);
+    await this.clearCampaignWelcomeSent(session);
     await this.messageModel.deleteMany({ sessionId: session._id }).exec();
     await this.sessionModel.deleteOne({ _id: session._id }).exec();
     this.logger.log(`Lead conversation ${sessionId} deleted`);
@@ -147,6 +150,7 @@ export class LeadConversationAdminService {
    */
   async restartSession(sessionId: string): Promise<LeadConversationRestartResult> {
     const session = await this.findSessionOrThrow(sessionId);
+    await this.clearCampaignWelcomeSent(session);
     if (session.flowVersion === 'v2') return this.restartAgentSession(session);
     const settings = await this.settingsService.executeGetOrCreate();
     if (settings.enabled) return this.restartAgentSession(session);
@@ -246,6 +250,19 @@ export class LeadConversationAdminService {
     await this.sessionModel.updateOne({ _id: session._id }, { $set, $unset, $inc: { version: 1 } }).exec();
     this.logger.log(`Lead conversation ${sessionId} (v2) restarted; waiting for the customer`);
     return { restarted: true, sent: false, reason: 'v2_waits_for_customer' };
+  }
+
+  /** Lets the next delayed welcome or WhatsApp request send again after admin reset. */
+  private async clearCampaignWelcomeSent(session: LeadSessionSnapshot): Promise<void> {
+    const customer = await this.customerModel
+      .findById(session.customerId)
+      .select({ metaLeadgenId: 1 })
+      .lean()
+      .exec();
+    await this.qualificationService.executeClearQualificationOutbound({
+      customerId: String(session.customerId),
+      leadgenId: customer?.metaLeadgenId,
+    });
   }
 
   private async findSessionOrThrow(sessionId: string): Promise<LeadSessionSnapshot> {

@@ -170,4 +170,22 @@ describe('MetaLeadFormQualificationService V2 welcome', () => {
       expect.objectContaining({ templateName: 'bienvenida_v2' }),
     );
   });
+
+  it('Given a customer campaign, When welcome-sent status is cleared, Then the qualification outbound fields are unset', async () => {
+    const { service, mockCampaignModel } = buildService();
+    await service.executeClearQualificationOutbound({
+      customerId: String(mockCustomerId),
+      leadgenId: 'lead-1',
+    });
+    expect(mockCampaignModel.updateMany).toHaveBeenCalledWith(
+      { $or: [{ leadgenId: 'lead-1' }, { customerId: mockCustomerId }] },
+      {
+        $unset: {
+          qualificationOutboundSentAt: 1,
+          qualificationWhatsappMessageId: 1,
+          qualificationOutboundError: 1,
+        },
+      },
+    );
+  });
 });

@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientProxy } from '@nestjs/microservices';
-import { Model, Types } from 'mongoose';
+import { Model, QueryFilter, Types } from 'mongoose';
 import { lastValueFrom, timeout } from 'rxjs';
 import {
   LEAD_CONVERSATION_SEND_PATTERN,
@@ -174,6 +174,41 @@ export class MetaLeadFormQualificationService {
       await this.executeStartAgentSession({ job, phone, wamid: result.wamid, welcome: agentWelcome });
     }
     return { sent: true };
+  }
+
+  /**
+   * Clears the campaign welcome-sent markers so a later delayed welcome or WhatsApp request can send again.
+   */
+  async executeClearQualificationOutbound(input: {
+    readonly customerId: string;
+    readonly leadgenId?: string;
+  }): Promise<void> {
+    const leadgenId = (input.leadgenId ?? '').trim();
+    const hasCustomerId = Types.ObjectId.isValid(input.customerId);
+    if (leadgenId.length === 0 && !hasCustomerId) {
+      return;
+    }
+    await this.metaLeadCampaignModel.updateMany(this.buildClearQualificationFilter({ leadgenId, customerId: input.customerId, hasCustomerId }), {
+      $unset: {
+        qualificationOutboundSentAt: 1,
+        qualificationWhatsappMessageId: 1,
+        qualificationOutboundError: 1,
+      },
+    });
+  }
+
+  private buildClearQualificationFilter(input: {
+    readonly leadgenId: string;
+    readonly customerId: string;
+    readonly hasCustomerId: boolean;
+  }): QueryFilter<MetaLeadCampaignDocument> {
+    if (input.leadgenId.length > 0 && input.hasCustomerId) {
+      return { $or: [{ leadgenId: input.leadgenId }, { customerId: new Types.ObjectId(input.customerId) }] };
+    }
+    if (input.leadgenId.length > 0) {
+      return { leadgenId: input.leadgenId };
+    }
+    return { customerId: new Types.ObjectId(input.customerId) };
   }
 
   /**
