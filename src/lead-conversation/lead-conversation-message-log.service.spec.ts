@@ -20,6 +20,44 @@ describe('resolveNextDeliveryStatus', () => {
   });
 });
 
+describe('LeadConversationMessageLogService WhatsApp inbound lookup', () => {
+  const sessionId = new Types.ObjectId();
+  const buildLookupService = () => {
+    const exec = jest.fn().mockResolvedValue(null);
+    const chain = { sort: jest.fn(), lean: jest.fn(), exec };
+    chain.sort.mockReturnValue(chain);
+    chain.lean.mockReturnValue(chain);
+    const mockModel = {
+      findOne: jest.fn().mockReturnValue(chain),
+      find: jest.fn().mockReturnValue(chain),
+    };
+    const service = new LeadConversationMessageLogService(mockModel as never);
+    return { service, mockModel };
+  };
+
+  it('ignores voice transcripts when loading the latest WhatsApp inbound', async () => {
+    const { service, mockModel } = buildLookupService();
+    await service.findLatestInbound(sessionId);
+    expect(mockModel.findOne).toHaveBeenCalledWith({
+      sessionId,
+      direction: 'inbound',
+      kind: { $ne: 'voice_transcript' },
+    });
+  });
+
+  it('ignores voice transcripts when loading pending WhatsApp inbound messages', async () => {
+    const { service, mockModel } = buildLookupService();
+    const afterId = new Types.ObjectId();
+    await service.findInboundAfter(sessionId, afterId);
+    expect(mockModel.find).toHaveBeenCalledWith({
+      sessionId,
+      direction: 'inbound',
+      kind: { $ne: 'voice_transcript' },
+      _id: { $gt: afterId },
+    });
+  });
+});
+
 describe('LeadConversationMessageLogService.applyDeliveryStatus', () => {
   const messageId = new Types.ObjectId();
   const buildService = (current: { deliveryStatus?: string } | null) => {

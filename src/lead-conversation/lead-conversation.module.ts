@@ -72,6 +72,7 @@ import { parseRedisUrl } from './utils/parse-redis-url.util';
 import { LeadAgentEngineService } from './v2/lead-agent-engine.service';
 import { LeadAgentGuidedPathService } from './v2/lead-agent-guided-path.service';
 import { LeadAgentInboundService } from './v2/lead-agent-inbound.service';
+import { LeadAgentProactiveTurnService } from './v2/lead-agent-proactive-turn.service';
 import { LeadAgentLlmService } from './v2/lead-agent-llm.service';
 import { LeadAgentPromptBuilder } from './v2/lead-agent-prompt.builder';
 import { LeadCaptureSyncService } from './v2/lead-capture-sync.service';
@@ -192,6 +193,7 @@ const STEP_HANDLERS = [
     LeadAgentSimulatorService,
     LeadFlowResolverService,
     LeadAgentInboundService,
+    LeadAgentProactiveTurnService,
     LeadAgentSlotBridgeService,
     LeadAgentSideEffectsService,
     LeadAgentTurnProcessor,
@@ -203,6 +205,7 @@ const STEP_HANDLERS = [
     LeadConversationAdminService,
     LeadMessageComposerService,
     LeadMessageDispatcherService,
+    LeadAgentProactiveTurnService,
     ProjectCatalogService,
   ],
 })

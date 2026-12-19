@@ -130,6 +130,16 @@ describe('LeadAgentSideEffectsService', () => {
     expect(brief).toContain('Forma de pago: De contado');
   });
 
+  it('Given skipDispatch, When run, Then outbound is not queued', async () => {
+    const { service, dispatcher } = buildService();
+    await service.executeRun({
+      session: buildSession(),
+      transition: { nextStep: LeadConversationStep.V2Conversation, outbound, expectsReply: true },
+      skipDispatch: true,
+    });
+    expect(dispatcher.executeDispatch).not.toHaveBeenCalled();
+  });
+
   it('Given a failing side effect, When run, Then the other effects still happen', async () => {
     const { service, qualification, dispatcher } = buildService();
     qualification.executeQualify.mockRejectedValue(new Error('boom'));

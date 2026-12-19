@@ -64,12 +64,14 @@ export class LeadAgentSideEffectsService {
         }),
       );
     }
-    await this.dispatcher.executeDispatch({
-      sessionId: String(session._id),
-      customerId: String(session.customerId),
-      to: session.waId,
-      messages: transition.outbound,
-    });
+    if (input.skipDispatch !== true) {
+      await this.dispatcher.executeDispatch({
+        sessionId: String(session._id),
+        customerId: String(session.customerId),
+        to: session.waId,
+        messages: transition.outbound,
+      });
+    }
     await this.executeMarkFaqsUsed(input);
     await this.executeLogUnanswered(input);
     if (session.status === 'active') {

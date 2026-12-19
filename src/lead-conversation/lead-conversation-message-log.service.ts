@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, type QueryFilter, Types } from 'mongoose';
-import type { InboundLeadStatus } from './types/inbound-lead-status.type';
+import { LEAD_VOICE_TRANSCRIPT_KIND } from './constants/lead-conversation.constants';
 import {
   LeadConversationMessage,
   LeadConversationMessageDocument,
 } from './schemas/lead-conversation-message.schema';
 import type { InboundLeadMessage } from './types/inbound-lead-message.type';
+import type { InboundLeadStatus } from './types/inbound-lead-status.type';
 import type { OutboundMessagePlan } from './types/outbound-message-plan.type';
 import { buildLeadVentorContactSummary } from './utils/build-lead-ventor-contact-plan.util';
 import { resolveNextDeliveryStatus } from './utils/resolve-next-delivery-status.util';
@@ -76,23 +77,34 @@ export class LeadConversationMessageLogService {
     });
   }
 
-  /** Most recent inbound message of the session, or null. */
+  /** Most recent WhatsApp inbound of the session, ignoring call transcript lines. */
   async findLatestInbound(sessionId: Types.ObjectId): Promise<LeadConversationMessage | null> {
     return this.messageModel
-      .findOne({ sessionId, direction: 'inbound' })
+      .findOne(this.buildWhatsappInboundFilter(sessionId))
       .sort({ _id: -1 })
       .lean()
       .exec() as Promise<LeadConversationMessage | null>;
   }
 
-  /** Inbound messages newer than `afterId` (all when omitted), oldest first. */
+  /** WhatsApp inbound messages newer than `afterId` (all when omitted), oldest first. */
   async findInboundAfter(sessionId: Types.ObjectId, afterId?: Types.ObjectId): Promise<LeadConversationMessage[]> {
-    const filter: QueryFilter<LeadConversationMessageDocument> = {
+    return this.messageModel
+      .find(this.buildWhatsappInboundFilter(sessionId, afterId))
+      .sort({ _id: 1 })
+      .lean()
+      .exec() as Promise<LeadConversationMessage[]>;
+  }
+
+  private buildWhatsappInboundFilter(
+    sessionId: Types.ObjectId,
+    afterId?: Types.ObjectId,
+  ): QueryFilter<LeadConversationMessageDocument> {
+    return {
       sessionId,
       direction: 'inbound',
+      kind: { $ne: LEAD_VOICE_TRANSCRIPT_KIND },
       ...(afterId ? { _id: { $gt: afterId } } : {}),
     };
-    return this.messageModel.find(filter).sort({ _id: 1 }).lean().exec() as Promise<LeadConversationMessage[]>;
   }
 
   /** Last `limit` messages of the session in chronological order. */

@@ -19,7 +19,8 @@ describe('LeadVoiceAgentHandoffService', () => {
   let campaignDoc: Record<string, unknown> | null;
   let sessionModel: { findById: jest.Mock; updateOne: jest.Mock };
   let messageModel: { findOne: jest.Mock; create: jest.Mock };
-  let scheduler: { executeSchedule: jest.Mock };
+  let scheduler: { executeSchedule: jest.Mock; executeSendNow: jest.Mock };
+  let proactiveTurn: { executeSendLatestTurn: jest.Mock };
   let service: LeadVoiceAgentHandoffService;
 
   beforeEach(() => {
@@ -45,7 +46,11 @@ describe('LeadVoiceAgentHandoffService', () => {
       findOne: jest.fn().mockReturnValue(chain({ _id: lastInboundId })),
       create: jest.fn().mockResolvedValue({}),
     };
-    scheduler = { executeSchedule: jest.fn().mockResolvedValue(undefined) };
+    scheduler = {
+      executeSchedule: jest.fn().mockResolvedValue(undefined),
+      executeSendNow: jest.fn().mockResolvedValue(true),
+    };
+    proactiveTurn = { executeSendLatestTurn: jest.fn().mockResolvedValue(true) };
     service = new LeadVoiceAgentHandoffService(
       sessionModel as never,
       messageModel as never,
@@ -57,6 +62,7 @@ describe('LeadVoiceAgentHandoffService', () => {
       { findOne: jest.fn().mockImplementation(() => chain(campaignDoc)) } as never,
       { executeGetOrCreate: jest.fn().mockImplementation(async () => settings) } as never,
       scheduler as never,
+      proactiveTurn as never,
     );
   });
 
@@ -73,6 +79,7 @@ describe('LeadVoiceAgentHandoffService', () => {
         formId: 'form-1',
       }),
     );
+    expect(scheduler.executeSendNow).not.toHaveBeenCalled();
     const [, update] = sessionModel.updateOne.mock.calls[0];
     expect(update.$set).toEqual(
       expect.objectContaining({ flowVersion: 'v2', status: 'active', lastTurnMessageId: String(lastInboundId) }),
@@ -90,10 +97,60 @@ describe('LeadVoiceAgentHandoffService', () => {
   it('hands off a WhatsApp request even when fallbackToAgent is off', async () => {
     settings = { ...settings, voiceRetryPolicy: { fallbackToAgent: false } };
     expect(await service.executeHandoff(sessionId, 'whatsapp_request')).toBe('handed_off');
-    expect(scheduler.executeSchedule).toHaveBeenCalled();
+    expect(scheduler.executeSendNow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        leadgenId: 'lg-1',
+        phone: '573001112233',
+        flowStrategy: 'lead_conversation_v2',
+        forceSend: true,
+      }),
+    );
+    expect(scheduler.executeSchedule).not.toHaveBeenCalled();
     expect(messageModel.create).toHaveBeenCalledWith(
       expect.objectContaining({ body: expect.stringContaining('WhatsApp') }),
     );
+  });
+
+  it('does not confirm a WhatsApp request when the welcome send fails', async () => {
+    scheduler.executeSendNow.mockResolvedValue(false);
+    expect(await service.executeHandoff(sessionId, 'whatsapp_request')).toBe('not_applicable');
+    expect(scheduler.executeSchedule).toHaveBeenCalled();
+  });
+
+  it('still confirms a WhatsApp request when the welcome was already sent', async () => {
+    campaignDoc = { qualificationOutboundSentAt: new Date() };
+    expect(await service.executeHandoff(sessionId, 'whatsapp_request')).toBe('handed_off');
+    expect(scheduler.executeSendNow).toHaveBeenCalled();
+    expect(proactiveTurn.executeSendLatestTurn).not.toHaveBeenCalled();
+  });
+
+  it('sends the V2 flow when the last WhatsApp inbound is inside the 24h window', async () => {
+    const recentInboundAt = new Date();
+    sessionDoc = { ...sessionDoc, lastInboundAt: recentInboundAt };
+    messageModel.findOne.mockReturnValue(chain({ _id: lastInboundId, timestamp: recentInboundAt }));
+    expect(await service.executeHandoff(sessionId, 'whatsapp_request')).toBe('handed_off');
+    expect(proactiveTurn.executeSendLatestTurn).toHaveBeenCalledWith(String(sessionId));
+    expect(scheduler.executeSendNow).not.toHaveBeenCalled();
+    expect(scheduler.executeSchedule).not.toHaveBeenCalled();
+  });
+
+  it('sends the welcome template when the last WhatsApp inbound is older than 24h', async () => {
+    const staleInboundAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    sessionDoc = { ...sessionDoc, lastInboundAt: staleInboundAt };
+    messageModel.findOne.mockReturnValue(chain({ _id: lastInboundId, timestamp: staleInboundAt }));
+    expect(await service.executeHandoff(sessionId, 'whatsapp_request')).toBe('handed_off');
+    expect(scheduler.executeSendNow).toHaveBeenCalled();
+    expect(proactiveTurn.executeSendLatestTurn).not.toHaveBeenCalled();
+  });
+
+  it('does not confirm a WhatsApp request when the V2 send fails', async () => {
+    const recentInboundAt = new Date();
+    sessionDoc = { ...sessionDoc, lastInboundAt: recentInboundAt };
+    messageModel.findOne.mockReturnValue(chain({ _id: lastInboundId, timestamp: recentInboundAt }));
+    proactiveTurn.executeSendLatestTurn.mockResolvedValue(false);
+    expect(await service.executeHandoff(sessionId, 'whatsapp_request')).toBe('not_applicable');
+    expect(scheduler.executeSendNow).not.toHaveBeenCalled();
+    expect(scheduler.executeSchedule).not.toHaveBeenCalled();
   });
 
   it('does nothing when the assistant is disabled or has no welcome template', async () => {

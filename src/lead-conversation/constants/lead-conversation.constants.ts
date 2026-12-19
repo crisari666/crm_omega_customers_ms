@@ -43,6 +43,9 @@ export const RECOVERY_CLOSE_AFTER_HOURS = 48 as const;
 /** Meta customer-service window: free-form messages are only allowed this long after the last inbound. */
 export const CUSTOMER_SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/** Call transcript lines stored on the session; not WhatsApp inbound. */
+export const LEAD_VOICE_TRANSCRIPT_KIND = 'voice_transcript' as const;
+
 /** Interactive reply ids (stable contract between composer and handlers). */
 export const REPLY_ID = {
   projectPrefix: 'project:',

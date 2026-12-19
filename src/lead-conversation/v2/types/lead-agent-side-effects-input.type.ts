@@ -9,4 +9,6 @@ export type LeadAgentSideEffectsInput = {
   readonly usedFaqIds?: readonly string[];
   readonly unansweredQuestion?: string;
   readonly capturePatch?: Readonly<Record<string, string>>;
+  /** When true, outbound is sent by the caller instead of the dispatcher. */
+  readonly skipDispatch?: boolean;
 };

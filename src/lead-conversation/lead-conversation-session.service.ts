@@ -130,6 +130,11 @@ export class LeadConversationSessionService {
     return this.sessionModel.findById(sessionId).lean().exec() as Promise<LeadSessionSnapshot | null>;
   }
 
+  /** Records the last WhatsApp inbound time without running a flow transition. */
+  async stampLastInboundAt(sessionId: Types.ObjectId, inboundAt: Date): Promise<void> {
+    await this.sessionModel.updateOne({ _id: sessionId }, { $set: { lastInboundAt: inboundAt } }).exec();
+  }
+
   async findLatestByCustomerId(customerId: string): Promise<LeadSessionSnapshot | null> {
     return this.sessionModel
       .findOne({ customerId: new Types.ObjectId(customerId) })
